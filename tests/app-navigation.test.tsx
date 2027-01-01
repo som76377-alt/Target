@@ -36,7 +36,7 @@ describe('clock navigation', () => {
     expect(screen.getByRole('heading', { name: 'Clock' })).toBeInTheDocument();
   });
 
-  it('exposes timer, interval, and stopwatch modes', () => {
+  it('exposes timer, interval, flowtime, and stopwatch modes', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: /start studying/i }));
 
@@ -44,9 +44,28 @@ describe('clock navigation', () => {
     expect(modes.getByRole('button', { name: 'Timer' })).toBeInTheDocument();
     expect(modes.getByRole('button', { name: 'Intervals' })).toBeInTheDocument();
     expect(modes.getByRole('button', { name: 'Stopwatch' })).toBeInTheDocument();
+    expect(modes.getByRole('button', { name: 'Flowtime' })).toBeInTheDocument();
 
     fireEvent.click(modes.getByRole('button', { name: 'Intervals' }));
     expect(screen.getByText('INTERVAL PLAN')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /12 \/ 3/ })).toBeInTheDocument();
+  });
+});
+
+describe('study schedule and insights', () => {
+  it('creates an offline study block and opens insights', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule' }));
+    expect(screen.getByRole('heading', { name: 'Schedule' })).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('What will you study?'), {
+      target: { value: 'Electrostatics practice' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: /add to schedule/i }));
+    expect(screen.getByText('Electrostatics practice')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Insights' }));
+    expect(screen.getByRole('heading', { name: 'Insights' })).toBeInTheDocument();
+    expect(screen.getByText('FOCUS TIME BY DAY')).toBeInTheDocument();
   });
 });
