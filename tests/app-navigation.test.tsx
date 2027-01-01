@@ -6,31 +6,7 @@ beforeEach(() => {
   localStorage.clear();
   window.history.replaceState({ targetTab: 'home' }, '', '/');
 
-  it('creates sticky tasks and shows them on the selected calendar day', () => {
-    render(<App />);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Planner' })[0]);
-    fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note title' }), { target: { value: 'Revise NLM' } });
-    fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note details' }), { target: { value: 'Free body diagrams and friction' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Pin to board' }));
-    expect(screen.getByText('Revise NLM')).toBeInTheDocument();
-    expect(screen.getByText('Free body diagrams and friction')).toBeInTheDocument();
-    expect(screen.getByText('Planning board')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Month' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Week' }));
-    expect(screen.getByRole('button', { name: 'Week' })).toHaveClass('selected');
-  });
 
-  it('supports notes, goals, pinning, completion and date assignment', () => {
-    render(<App />);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Planner' })[0]);
-    fireEvent.click(screen.getByRole('button', { name: 'Goal' }));
-    fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note title' }), { target: { value: 'Finish a chapter' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Pin to board' }));
-    expect(screen.getByText('Finish a chapter')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Pin note' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
-    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
-  });
 
 });
 
@@ -97,5 +73,30 @@ describe('study schedule and insights', () => {
     expect(screen.getByText('MONTHLY STUDY ACTIVITY')).toBeInTheDocument();
     expect(screen.getByText('SUBJECT DISTRIBUTION')).toBeInTheDocument();
     expect(screen.getByText('WEEKLY RHYTHM')).toBeInTheDocument();
+  });
+  it('creates sticky tasks and shows them on the selected calendar day', () => {
+    render(<App />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Planner' })[0]);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note title' }), { target: { value: 'Revise NLM' } });
+    fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note details' }), { target: { value: 'Free body diagrams and friction' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Pin to board' }));
+    expect(screen.getByText('Revise NLM')).toBeInTheDocument();
+    expect(screen.getByText('Free body diagrams and friction')).toBeInTheDocument();
+    expect(screen.getByText('Planning board')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Month' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Week' }));
+    expect(screen.getByRole('button', { name: 'Week' })).toHaveClass('selected');
+  });
+
+  it('supports notes, goals, pinning, completion and date assignment', () => {
+    render(<App />);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Planner' })[0]);
+    fireEvent.click(screen.getByRole('button', { name: 'Goal' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note title' }), { target: { value: 'Finish a chapter' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Pin to board' }));
+    expect(screen.getByText('Finish a chapter')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Pin note' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
   });
 });
