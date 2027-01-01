@@ -670,30 +670,62 @@ export default function App() {
         </div>
       </section>}
 
-      {tab === 'planner' && <section className="page">
-        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">PLAN YOUR STUDY TIME</div><h1>Planner</h1></div></div><span className="count-pill">{schedule.filter(item=>!item.done&&!item.skipped).length} upcoming</span></div>
+      {tab === 'planner' && <section className="page planner-page">
+        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">YOUR SPACE TO THINK AHEAD</div><h1>Planner</h1></div></div><span className="count-pill">{plannerNotes.filter(note=>!note.done).length + schedule.filter(item=>!item.done&&!item.skipped).length} open plans</span></div>
+        <div className="planner-calendar panel">
+          <div className="planner-calendar-head"><div><div className="eyebrow">YOUR CALENDAR</div><h2>{plannerMonth.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2></div><div className="calendar-tools"><button className="icon-btn" aria-label="Previous month" onClick={()=>changePlannerMonth(-1)}><ChevronLeft size={18}/></button><button className="text-btn today-btn" onClick={()=>{const today=asDateInput(Date.now());setSelectedPlannerDate(today);setNoteDate(today);setPlannerMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));}}>Today</button><button className="icon-btn" aria-label="Next month" onClick={()=>changePlannerMonth(1)}><ChevronRight size={18}/></button></div></div>
+          <div className="calendar-view-switch"><button className={plannerView==='month'?'selected':''} onClick={()=>setPlannerView('month')}>Month</button><button className={plannerView==='week'?'selected':''} onClick={()=>setPlannerView('week')}>Week</button></div>
+          <div className="calendar-grid">
+            {['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(day=><div className="calendar-weekday" key={day}>{day}</div>)}
+            {(plannerView==='month'?plannerMonthDays:plannerWeekDays).map(day=>{
+              const key=asDateInput(day); const inMonth=day.getMonth()===plannerMonth.getMonth();
+              const count=plannerNotes.filter(note=>note.date===key&&!note.done).length + schedule.filter(item=>asDateInput(item.startsAt)===key&&!item.done&&!item.skipped).length;
+              return <button key={key} className={'calendar-day '+(key===selectedPlannerDate?'chosen ':'')+(key===asDateInput(now)?'today ':'')+(!inMonth&&plannerView==='month'?'muted':'')} onClick={()=>{setSelectedPlannerDate(key);setNoteDate(key);setBlockDate(key);if(plannerView==='week')setPlannerMonth(new Date(day.getFullYear(),day.getMonth(),1));}}>
+                <span>{day.getDate()}</span>{count>0&&<i className="calendar-dots">{Array.from({length:Math.min(3,count)},(_,i)=><b key={i}/>)}</i>}
+              </button>;
+            })}
+          </div>
+          <div className="calendar-foot"><span><i className="calendar-key-dot"/> Planned items</span><span>{dateText(new Date(selectedPlannerDate+'T12:00:00'))}</span></div>
+        </div>
+        <div className="planner-daybar"><div><div className="eyebrow">SELECTED DAY</div><h2>{new Date(selectedPlannerDate+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</h2><small>{selectedNotes.length + plannerDateItems.length} planned items</small></div><button className="secondary" onClick={()=>{setBlockDate(selectedPlannerDate);document.getElementById('block-title')?.focus();}}><Plus size={15}/> Add to day</button></div>
         <div className="planner-layout">
-          <div className="panel planner-form"><div className="panel-title">ADD A STUDY BLOCK <Plus size={16}/></div>
+          <div className="panel planner-form"><div className="panel-title">SCHEDULE A STUDY BLOCK <CalendarClock size={16}/></div>
             <label className="field-label" htmlFor="block-title">What will you study?</label><input id="block-title" className="task-input" value={blockTitle} maxLength={100} onChange={event=>setBlockTitle(event.target.value)} placeholder="e.g. Electrostatics numericals"/>
             <label className="field-label task-label" htmlFor="block-subject">Subject</label><select id="block-subject" value={blockSubject} onChange={event=>setBlockSubject(event.target.value)}>{subjects.map(item=><option key={item}>{item}</option>)}</select>
             <div className="schedule-fields"><label><span>Date</span><input type="date" value={blockDate} onChange={event=>setBlockDate(event.target.value)}/></label><label><span>Start time</span><input type="time" value={blockTime} onChange={event=>setBlockTime(event.target.value)}/></label><label><span>Duration (min)</span><input type="number" min="5" max="240" value={blockDuration} onChange={event=>setBlockDuration(event.target.value)}/></label></div>
             <label className="toggle-row"><input type="checkbox" checked={blockReminder} onChange={event=>setBlockReminder(event.target.checked)}/><span><Bell size={16}/> Remind me 5 minutes before</span></label>
-            <button className="primary full" disabled={!blockTitle.trim()} onClick={addScheduleBlock}><Plus size={16}/> Add to schedule</button>
-            {!Capacitor.isNativePlatform() && <p className="interval-note">Scheduled alerts are available in the Android app. Your schedule works offline on this device.</p>}
+            <button className="primary full" disabled={!blockTitle.trim()} onClick={addScheduleBlock}><Plus size={16}/> Add study block</button>
+            {!Capacitor.isNativePlatform() && <p className="interval-note">Plans are saved offline. Device reminders are delivered by Android when notifications are enabled.</p>}
           </div>
-          <div className="schedule-list-panel"><div className="section-heading"><div><div className="eyebrow">{dateText(new Date(now))}</div><h2>Planned blocks</h2></div></div>
-            {schedule.length===0?<div className="empty-state tall"><CalendarDays size={24}/><span>Your schedule is empty</span><small>Add a block to organise your study time.</small></div>:
-              <div className="schedule-list">{[...schedule].sort((a,b)=>a.startsAt-b.startsAt).map(item=><div className={'schedule-item '+(item.done?'is-done ':'')+(item.skipped?'is-skipped':'')} key={item.id}>
-                <div className="schedule-time"><b>{timeText(new Date(item.startsAt),prefs.hour12)}</b><small>{item.durationMinutes} min</small></div>
-                <div className="schedule-main"><b>{item.title}</b><small>{item.subject} · {new Date(item.startsAt).toLocaleDateString()}</small>
-                  <div className="schedule-actions">{!item.done&&!item.skipped&&<><button className="text-btn" onClick={()=>startBlock(item)}><Play size={13}/> Start</button><button className="text-btn" onClick={()=>setSchedule(old=>old.map(block=>block.id===item.id?{...block,done:true}:block))}><Check size={13}/> Done</button><button className="text-btn" onClick={()=>postponeBlock(item,15)}>+15m</button><button className="text-btn" onClick={()=>postponeBlock(item,60)}>+1h</button><button className="text-btn" onClick={()=>setSchedule(old=>old.map(block=>block.id===item.id?{...block,skipped:true}:block))}>Skip</button></>}
-                    <button className="text-btn danger-text" onClick={()=>deleteScheduleBlock(item)}><Trash2 size={13}/> Remove</button></div>
-                </div><span className="status-label">{item.done?'Done':item.skipped?'Skipped':'Planned'}</span>
-              </div>)}</div>}
+          <div className="schedule-list-panel panel"><div className="section-heading"><div><div className="eyebrow">YOUR DAY</div><h2>Timeline</h2></div><span className="count-pill">{plannerDateItems.length} blocks</span></div>
+            {plannerDateItems.length===0&&selectedNotes.length===0?<div className="empty-state tall"><CalendarDays size={24}/><span>A clear day</span><small>Add a study block or pin a note below.</small></div>:<div className="schedule-list">
+              {plannerDateItems.map(item=><div className={'schedule-item '+(item.done?'is-done ':'')+(item.skipped?'is-skipped':'')} key={item.id}><div className="schedule-time"><b>{timeText(new Date(item.startsAt),prefs.hour12)}</b><small>{item.durationMinutes} min</small></div><div className="schedule-main"><b>{item.title}</b><small>{item.subject}</small><div className="schedule-actions">{!item.done&&!item.skipped&&<><button className="text-btn" onClick={()=>startBlock(item)}><Play size={13}/> Start</button><button className="text-btn" onClick={()=>setSchedule(old=>old.map(block=>block.id===item.id?{...block,done:true}:block))}><Check size={13}/> Done</button><button className="text-btn" onClick={()=>postponeBlock(item,15)}>+15m</button><button className="text-btn" onClick={()=>postponeBlock(item,60)}>+1h</button><button className="text-btn" onClick={()=>setSchedule(old=>old.map(block=>block.id===item.id?{...block,skipped:true}:block))}>Skip</button></>}<button className="text-btn danger-text" onClick={()=>deleteScheduleBlock(item)}><Trash2 size={13}/> Remove</button></div></div><span className="status-label">{item.done?'Done':item.skipped?'Skipped':'Planned'}</span></div>)}
+              {selectedNotes.map(note=><div className={'day-note-row note-'+note.color} key={note.id}><StickyNote size={16}/><div><b>{note.title}</b><small>{note.kind==='goal'?'Goal':note.kind==='task'?'Task':'Note'}{note.reminderAt?' · Reminder set':''}</small></div><button className="text-btn" onClick={()=>setPlannerNotes(old=>old.map(item=>item.id===note.id?{...item,done:!item.done}:item))}>{note.done?'Reopen':'Done'}</button></div>)}
+            </div>}
+          </div>
+        </div>
+        <div className="board-heading"><div><div className="eyebrow">YOUR IDEAS, OUT IN THE OPEN</div><h2>Planning board</h2><p>Pin a thought, goal or task. Move it to a date when you're ready.</p></div><div className="board-filter"><button className={boardFilter==='all'?'selected':''} onClick={()=>setBoardFilter('all')}>All notes</button><button className={boardFilter==='selected'?'selected':''} onClick={()=>setBoardFilter('selected')}>This day</button></div></div>
+        <div className="board-workspace">
+          <div className="sticky-composer panel"><div className="panel-title">NEW STICKY NOTE <StickyNote size={16}/></div>
+            <div className="note-kind-switch"><button className={noteKind==='task'?'selected':''} onClick={()=>setNoteKind('task')}>Task</button><button className={noteKind==='goal'?'selected':''} onClick={()=>setNoteKind('goal')}>Goal</button><button className={noteKind==='note'?'selected':''} onClick={()=>setNoteKind('note')}>Note</button></div>
+            <input className="task-input" aria-label="Sticky note title" placeholder="Write a task or idea..." value={noteTitle} maxLength={100} onChange={event=>setNoteTitle(event.target.value)}/>
+            <textarea className="note-body-input" aria-label="Sticky note details" placeholder="Add details, steps or a little reminder..." value={noteBody} maxLength={1000} onChange={event=>setNoteBody(event.target.value)}/>
+            <div className="note-colors" aria-label="Sticky note colour">{(['butter','sage','lavender','peach'] as const).map(color=><button key={color} aria-label={color+' note'} className={'note-color '+color+(noteColor===color?' selected':'')} onClick={()=>setNoteColor(color)}/>)}</div>
+            <label className="field-label" htmlFor="note-date">Pin to date</label><input id="note-date" type="date" value={noteDate} onChange={event=>setNoteDate(event.target.value)}/>
+            <label className="toggle-row"><input type="checkbox" checked={noteHasReminder} onChange={event=>setNoteHasReminder(event.target.checked)}/><span><Bell size={15}/> Set a reminder</span></label>
+            {noteHasReminder&&<label className="field-label" htmlFor="note-reminder-time">Reminder time</label>}
+            {noteHasReminder&&<input id="note-reminder-time" type="time" value={noteReminderTime} onChange={event=>setNoteReminderTime(event.target.value)}/>}
+            <button className="primary full" disabled={!noteTitle.trim()} onClick={addPlannerNote}><Plus size={16}/> Pin to board</button>
+          </div>
+          <div className="sticky-board">
+            {visibleNotes.length===0?<div className="board-empty"><StickyNote size={28}/><b>Your board is waiting</b><span>Create a sticky note and pin it here.</span></div>:<div className="sticky-grid">{visibleNotes.map(note=><article key={note.id} className={'sticky-card '+note.color+(note.done?' completed':'')}>
+              <div className="sticky-top"><span>{note.kind==='goal'?'GOAL':note.kind==='task'?'TASK':'NOTE'}</span><div><button aria-label={note.pinned?'Unpin note':'Pin note'} onClick={()=>setPlannerNotes(old=>old.map(item=>item.id===note.id?{...item,pinned:!item.pinned}:item))}><Pin size={15} fill={note.pinned?'currentColor':'none'}/></button><button aria-label="Delete note" onClick={()=>deletePlannerNote(note)}><X size={16}/></button></div></div>
+              <h3>{note.title}</h3>{note.body&&<p>{note.body}</p>}<div className="sticky-meta">{note.date?<button onClick={()=>{setSelectedPlannerDate(note.date!);setNoteDate(note.date!);setPlannerMonth(new Date(note.date!+'T12:00:00'));setBoardFilter('selected');}}><CalendarDays size={12}/>{new Date(note.date+'T12:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'})}</button>:<span>Unscheduled</span>}{note.reminderAt&&<span><Bell size={11}/>{timeText(new Date(note.reminderAt),prefs.hour12)}</span>}</div>
+              <div className="sticky-actions"><button onClick={()=>setPlannerNotes(old=>old.map(item=>item.id===note.id?{...item,done:!item.done}:item))}><Check size={13}/>{note.done?'Reopen':'Done'}</button><select aria-label={'Move '+note.title+' to date'} value={note.date??''} onChange={event=>movePlannerNote(note,event.target.value||null)}><option value="">No date</option>{Array.from({length:35},(_,i)=>{const d=new Date();d.setDate(d.getDate()+i);return <option key={asDateInput(d)} value={asDateInput(d)}>{d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})}</option>;})}</select></div>
+            </article>)}</div>}
           </div>
         </div>
       </section>}
-
       {tab === 'home' && <section className="page insights-page home-insights">
         <div className="welcome-row"><div><div className="eyebrow">YOUR PROGRESS, ALL IN ONE PLACE</div><h2>Study insights</h2></div><button className="secondary" onClick={exportData}><Download size={15}/> Export data</button></div>
         <div className="range-switch"><button className={insightRange==='today'?'selected':''} onClick={()=>setInsightRange('today')}>Today</button><button className={insightRange==='week'?'selected':''} onClick={()=>setInsightRange('week')}>7 days</button><button className={insightRange==='month'?'selected':''} onClick={()=>setInsightRange('month')}>This month</button></div>
