@@ -7,6 +7,16 @@ const config: CapacitorConfig = {
   bundledWebRuntime: false,
   server: {
     androidScheme: 'https'
+  },
+  plugins: {
+    // Inject display-cutout and system-bar insets as CSS variables for responsive layouts.
+    SystemBars: {
+      insetsHandling: 'css'
+    },
+    // Route Android predictive edge-back commits through the app's own navigation stack.
+    App: {
+      enableEdgeGestureHandler: true
+    }
   }
 };
 

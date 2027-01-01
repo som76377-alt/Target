@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { formatDuration, pauseFocus, remainingAt, resetFocus, startFocus } from '../src/timer';
+import {
+  advanceInterval,
+  formatDuration,
+  pauseFocus,
+  remainingAt,
+  resetFocus,
+  startFocus
+} from '../src/timer';
 
 describe('focus timer clock math', () => {
   it('starts against an absolute deadline', () => {
@@ -19,5 +26,36 @@ describe('focus timer clock math', () => {
   it('formats elapsed time consistently', () => {
     expect(formatDuration(65_100)).toBe('01:06');
     expect(formatDuration(3_661_000)).toBe('01:01:01');
+  });
+});
+
+describe('guided study intervals', () => {
+  it('offers a short break after each of the first three focus rounds', () => {
+    let count = 0;
+    for (let round = 0; round < 3; round += 1) {
+      const next = advanceInterval('focus', count);
+      expect(next.phase).toBe('shortBreak');
+      count = next.completedFocusRounds;
+      expect(advanceInterval('shortBreak', count)).toEqual({
+        phase: 'focus',
+        completedFocusRounds: count
+      });
+    }
+  });
+
+  it('offers a long break after the fourth completed focus round', () => {
+    const next = advanceInterval('focus', 3);
+    expect(next).toEqual({ phase: 'longBreak', completedFocusRounds: 4 });
+    expect(advanceInterval('longBreak', next.completedFocusRounds)).toEqual({
+      phase: 'focus',
+      completedFocusRounds: 4
+    });
+  });
+
+  it('supports a different long-break cadence', () => {
+    expect(advanceInterval('focus', 1, 2)).toEqual({
+      phase: 'longBreak',
+      completedFocusRounds: 2
+    });
   });
 });

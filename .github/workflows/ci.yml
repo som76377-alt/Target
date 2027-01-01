@@ -49,6 +49,11 @@ jobs:
       - name: Sync web assets into Android project
         run: npx cap sync android
 
+      - name: Declare Android scheduled-alarm permission
+        run: |
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          grep -q "android.permission.SCHEDULE_EXACT_ALARM" "$MANIFEST" || sed -i '/<application/i\    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />' "$MANIFEST"
+
       - name: Build debug APK
         run: |
           chmod +x android/gradlew
