@@ -38,7 +38,7 @@ export default function App() {
   const left = remainingAt(focus, now);
   useEffect(() => {
     if (focus.status === 'running' && left <= 0) {
-      const finished: Session = { id: crypto.randomUUID(), startedAt: now - focus.durationMs, durationMs: focus.durationMs, subject, questions, kind: 'focus' };
+      const finished: Session = { id: crypto.randomUUID(), startedAt: now - focus.durationMs, durationMs: focus.durationMs, subject, questions, kind: 'focus' as const };
       setSessions(old => [finished, ...old].slice(0, 100));
       setFocus(resetFocus(focus.durationMs));
       setQuestions(0);

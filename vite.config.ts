@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
 
@@ -19,6 +19,5 @@ export default defineConfig({
       },
       workbox: { navigateFallback: '/index.html' }
     })
-  ],
-  test: { environment: 'jsdom', setupFiles: './tests/setup.ts' }
+  ]
 });
