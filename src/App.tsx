@@ -458,16 +458,10 @@ export default function App() {
     : mode === 'flowtime' ? 'FLOWTIME' : 'COUNTDOWN';
   const phaseAction = focus.status === 'paused' ? 'Resume'
     : mode === 'intervals' && phase !== 'focus' ? 'Start break' : 'Start focus';
-  const dayStart = (timestamp: number) => { const date = new Date(timestamp); date.setHours(0, 0, 0, 0); return date.getTime(); };
-  const todayStart = dayStart(now);
+  const period = getStudyPeriod(now, insightRange);
+  const { start: periodStart, end: periodEnd, previousStart, previousEnd, dayCount } = period;
+  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
   const monthStartDate = new Date(now); monthStartDate.setDate(1); monthStartDate.setHours(0, 0, 0, 0);
-  const periodStart = insightRange === 'today' ? todayStart
-    : insightRange === 'week' ? todayStart - 6 * 86400_000 : monthStartDate.getTime();
-  const periodEnd = todayStart + 86400_000;
-  const previousStart = insightRange === 'today' ? periodStart - 86400_000
-    : insightRange === 'week' ? periodStart - 7 * 86400_000
-      : new Date(monthStartDate.getFullYear(), monthStartDate.getMonth() - 1, 1).getTime();
-  const previousEnd = periodStart;
   const insightSessions = sessions.filter(item => item.startedAt >= periodStart && item.startedAt < periodEnd);
   const previousSessions = sessions.filter(item => item.startedAt >= previousStart && item.startedAt < previousEnd);
   const insightTotal = insightSessions.reduce((sum, item) => sum + item.durationMs, 0);
@@ -494,12 +488,7 @@ export default function App() {
       duration: insightSessions.filter(item => item.startedAt >= start && item.startedAt < end).reduce((sum, item) => sum + item.durationMs, 0) };
   });
   const maxDayDuration = Math.max(1, ...dayBars.map(item => item.duration));
-  const monthDays = Array.from({ length: new Date(monthStartDate.getFullYear(), monthStartDate.getMonth() + 1, 0).getDate() }, (_, index) => {
-    const date = new Date(monthStartDate); date.setDate(index + 1);
-    const key = asDateInput(date.getTime());
-    const duration = sessions.filter(item => asDateInput(item.startedAt) === key).reduce((sum, item) => sum + item.durationMs, 0);
-    return { key, day: index + 1, duration };
-  });
+  const monthDays = getMonthActivity(now, sessions);
   const heatmapMax = Math.max(1, ...monthDays.map(item => item.duration));
   const calendarCells: ({ key: string; day: number; duration: number; level: number } | null)[] = [
     ...Array.from({ length: monthStartDate.getDay() }, () => null),
@@ -519,17 +508,7 @@ export default function App() {
   const comparison = (current: number, previous: number, suffix = '') => previous === 0
     ? (current > 0 ? 'New activity' : 'No change') : (current >= previous ? '+' : '') +
       (Math.round((current - previous) / previous * 100)) + '%' + suffix + ' vs ' + periodLabel;
-  const studiedKeys = Array.from(new Set(sessions.map(item => asDateInput(item.startedAt)))).sort();
-  let currentStreak = 0;
-  let streakCursor = new Date(todayStart);
-  if (!studiedKeys.includes(asDateInput(streakCursor.getTime()))) streakCursor.setDate(streakCursor.getDate() - 1);
-  while (studiedKeys.includes(asDateInput(streakCursor.getTime()))) { currentStreak++; streakCursor.setDate(streakCursor.getDate() - 1); }
-  let bestStreak = 0, runningStreak = 0, previousKey = '';
-  studiedKeys.forEach(key => {
-    const date = new Date(key + 'T00:00:00'); const prior = new Date(previousKey + 'T00:00:00');
-    runningStreak = previousKey && date.getTime() - prior.getTime() === 86400_000 ? runningStreak + 1 : 1;
-    bestStreak = Math.max(bestStreak, runningStreak); previousKey = key;
-  });
+  const { current: currentStreak, best: bestStreak } = getStudyStreaks(sessions, now);
   const weekdayTotals = Array.from({ length: 7 }, (_, weekday) => {
     let total = 0;
     sessions.forEach(item => { const date = new Date(item.startedAt); if (date.getDay() === weekday && item.startedAt >= todayStart - 56 * 86400_000 && item.startedAt < periodEnd) total += item.durationMs; });
@@ -683,7 +662,7 @@ export default function App() {
         </div>
         <div className="panel heatmap-panel">
           <div className="panel-title"><span>MONTHLY STUDY ACTIVITY</span><CalendarDays size={16}/></div>
-          <div className="heatmap-heading"><div><strong>{monthStartDate.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</strong><small>{monthDays.filter(item=>item.duration>0).length} days with study recorded</small></div><div className="heatmap-legend"><span>Less</span>{[0,1,2,3,4].map(level=><i key={level} className={'heat-cell level-'+level}/ >)}<span>More</span></div></div>
+          <div className="heatmap-heading"><div><strong>{monthStartDate.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</strong><small>{monthDays.filter(item=>item.duration>0).length} days with study recorded</small></div><div className="heatmap-legend"><span>Less</span>{[0,1,2,3,4].map(level=><i key={level} className={'heat-cell level-'+level} />)}<span>More</span></div></div>
           <div className="heatmap-grid">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day=><span className="heatmap-weekday" key={day}>{day}</span>)}{calendarCells.map((item,index)=>item?<button key={item.key} className={'heat-cell level-'+item.level+(selectedDayKey===item.key?' selected':'')} title={item.key+' · '+formatDuration(item.duration)} aria-label={item.key+', '+formatDuration(item.duration)} onClick={()=>setSelectedHeatmapDate(item.key)}>{item.day}</button>:<span className="heat-cell empty" key={'blank-'+index}/>)}</div>
           <div className="selected-day-detail"><div><span className="eyebrow">SELECTED DAY</span><strong>{new Date(selectedDayKey+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</strong><small>{selectedDaySessions.length} sessions · {selectedDaySessions.reduce((sum,item)=>sum+item.questions,0)} questions</small></div><strong>{formatDuration(selectedDay.duration)}</strong></div>
           {selectedDaySessions.length>0&&<div className="heatmap-sessions">{selectedDaySessions.map(item=><div key={item.id}><span>{item.subject}{item.task?' · '+item.task:''}</span><b>{formatDuration(item.durationMs)}</b></div>)}</div>}
