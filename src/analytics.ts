@@ -21,8 +21,10 @@ export function getStudyPeriod(now: number, range: AnalyticsRange) {
   const previousStart = range === 'today' ? offsetDays(start, -1)
     : range === 'week' ? offsetDays(start, -7)
       : new Date(today.getFullYear(), today.getMonth() - 1, 1).getTime();
+  const previousMonthDays = new Date(today.getFullYear(), today.getMonth(), 0).getDate();
+  const previousMonthEnd = new Date(today.getFullYear(), today.getMonth() - 1, Math.min(today.getDate(), previousMonthDays) + 1).getTime();
   return {
-    start, end, previousStart, previousEnd: start,
+    start, end, previousStart, previousEnd: range === 'month' ? previousMonthEnd : start,
     dayCount: range === 'today' ? 1 : range === 'week' ? 7 : new Date(today.getFullYear(), today.getMonth() + 1, 0).getDate()
   };
 }
