@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
+import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import {
-  AlarmClock, ArrowLeft, ArrowRight, CalendarClock, Check, ChevronDown,
-  CircleHelp, Clock3, Flame, History, Pause, Play, RotateCcw, Settings2,
-  Target as TargetIcon, Timer, X
+  AlarmClock, ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Check,
+  ChevronDown, CircleHelp, Clock3, Download, Expand, Flame, History,
+  Pause, Play, Plus, RotateCcw, Settings2, Target as TargetIcon, Timer,
+  Trash2, X, Zap, BarChart3, Bell, SkipForward, Coffee
 } from 'lucide-react';
 import {
   advanceInterval, formatDuration, pauseFocus, remainingAt, resetFocus, startFocus,
@@ -12,524 +15,611 @@ import {
 } from './timer';
 
 type Session = {
-  id: string;
-  startedAt: number;
-  durationMs: number;
-  subject: string;
-  task: string;
-  questions: number;
-  kind: 'focus' | 'stopwatch';
+  id: string; startedAt: number; durationMs: number; subject: string;
+  task: string; questions: number; kind: 'focus' | 'stopwatch' | 'flowtime';
 };
-type Tab = 'overview' | 'focus' | 'history';
-type ClockMode = 'timer' | 'intervals' | 'stopwatch';
-
+type Tab = 'overview' | 'focus' | 'schedule' | 'insights';
+type ClockMode = 'timer' | 'intervals' | 'stopwatch' | 'flowtime';
+type ScheduleBlock = {
+  id: string; title: string; subject: string; startsAt: number;
+  durationMinutes: number; reminder: boolean; done: boolean; skipped: boolean;
+  notificationId: number;
+};
+type Preferences = {
+  hour12: boolean; showSeconds: boolean; notifications: boolean;
+  sound: boolean; vibration: boolean; keepAwake: boolean;
+};
+type StopwatchState = { running: boolean; elapsed: number; startedAt: number };
+const DEFAULT_SUBJECTS = ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'Other'];
+const DEFAULT_PREFS: Preferences = {
+  hour12: false, showSeconds: true, notifications: false,
+  sound: true, vibration: true, keepAwake: false
+};
+const TIMER_NOTIFICATION_ID = 91820;
 const read = <T,>(key: string, fallback: T): T => {
-  try {
-    const value = localStorage.getItem(key);
-    return value ? JSON.parse(value) as T : fallback;
-  } catch {
-    return fallback;
-  }
+  try { const value = localStorage.getItem(key); return value ? JSON.parse(value) as T : fallback; }
+  catch { return fallback; }
 };
 const save = (key: string, value: unknown) => {
-  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage can be unavailable */ }
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* storage may be unavailable */ }
 };
-const initialFocus = (): FocusState => read<FocusState | null>('target.focus.v1', null) ?? resetFocus(25 * 60_000);
 const timeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'Device time';
-const clockText = (date: Date) => new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
-}).format(date);
 const dateText = (date: Date) => new Intl.DateTimeFormat(undefined, {
   weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'
 }).format(date);
-const timeText = (date: Date) => new Intl.DateTimeFormat(undefined, {
-  hour: '2-digit', minute: '2-digit', hour12: true
+const clockText = (date: Date, hour12: boolean, seconds: boolean) => new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit', minute: '2-digit', second: seconds ? '2-digit' : undefined, hour12
+}).format(date);
+const timeText = (date: Date, hour12: boolean) => new Intl.DateTimeFormat(undefined, {
+  hour: '2-digit', minute: '2-digit', hour12
 }).format(date);
 const isTab = (value: unknown): value is Tab =>
-  value === 'overview' || value === 'focus' || value === 'history';
+  value === 'overview' || value === 'focus' || value === 'schedule' || value === 'insights';
+const asDateInput = (value: number) => {
+  const date = new Date(value);
+  return String(date.getFullYear()) + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
+};
+const asTimeInput = (value: number) => {
+  const date = new Date(value);
+  return String(date.getHours()).padStart(2, '0') + ':' + String(date.getMinutes()).padStart(2, '0');
+};
+const sessionId = () => globalThis.crypto?.randomUUID?.() ?? String(Date.now()) + '-' + Math.random().toString(16).slice(2);
 
 export default function App() {
   const [now, setNow] = useState(Date.now());
   const [tab, setTab] = useState<Tab>('overview');
-  const [mode, setMode] = useState<ClockMode>('timer');
-  const [phase, setPhase] = useState<IntervalPhase>('focus');
+  const [mode, setMode] = useState<ClockMode>(() => read('target.clock-mode.v2', 'timer'));
+  const [phase, setPhase] = useState<IntervalPhase>(() => read('target.clock-phase.v2', 'focus'));
   const [completedRounds, setCompletedRounds] = useState(() => read('target.interval-rounds.v1', 0));
-  const [focus, setFocus] = useState<FocusState>(initialFocus);
+  const [focus, setFocus] = useState<FocusState>(() => read('target.focus.v1', null) ?? resetFocus(25 * 60_000));
   const [minutes, setMinutes] = useState(() => read('target.focus-minutes.v1', 25));
   const [customMinutes, setCustomMinutes] = useState('30');
   const [shortBreakMinutes, setShortBreakMinutes] = useState(() => read('target.short-break.v1', 5));
   const [longBreakMinutes, setLongBreakMinutes] = useState(() => read('target.long-break.v1', 15));
-  const [subject, setSubject] = useState('Physics');
-  const [task, setTask] = useState('');
-  const [questions, setQuestions] = useState(0);
-  const [stopwatch, setStopwatch] = useState({ running: false, elapsed: 0, startedAt: 0 });
+  const [longBreakEvery, setLongBreakEvery] = useState(() => read('target.long-break-every.v2', 4));
+  const [subject, setSubject] = useState(() => read('target.active-subject.v2', 'Physics'));
+  const [task, setTask] = useState(() => read('target.active-task.v2', ''));
+  const [questions, setQuestions] = useState(() => read('target.active-questions.v2', 0));
+  const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(() => read('target.session-started.v2', null));
+  const [stopwatch, setStopwatch] = useState<StopwatchState>(() => read('target.stopwatch.v2', { running: false, elapsed: 0, startedAt: 0 }));
   const [sessions, setSessions] = useState<Session[]>(() => read('target.sessions.v1', []));
+  const [subjects, setSubjects] = useState<string[]>(() => read('target.subjects.v2', DEFAULT_SUBJECTS));
+  const [schedule, setSchedule] = useState<ScheduleBlock[]>(() => read('target.schedule.v2', []));
+  const [prefs, setPrefs] = useState<Preferences>(() => ({ ...DEFAULT_PREFS, ...read('target.preferences.v2', {}) }));
   const [showSettings, setShowSettings] = useState(false);
+  const [newSubject, setNewSubject] = useState('');
+  const [blockTitle, setBlockTitle] = useState('');
+  const [blockSubject, setBlockSubject] = useState(() => read('target.active-subject.v2', 'Physics'));
+  const [blockDate, setBlockDate] = useState(asDateInput(Date.now()));
+  const [blockTime, setBlockTime] = useState(asTimeInput(Date.now() + 30 * 60_000));
+  const [blockDuration, setBlockDuration] = useState('45');
+  const [blockReminder, setBlockReminder] = useState(true);
+  const [insightRange, setInsightRange] = useState<'today' | 'week' | 'month'>('week');
+  const [fullscreen, setFullscreen] = useState(false);
   const historyDepth = useRef(0);
   const backHandler = useRef<() => void>(() => undefined);
+  const completedAtRef = useRef<number | null>(null);
+  const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
-
   useEffect(() => {
-    save('target.focus.v1', focus);
-    save('target.focus-minutes.v1', minutes);
-    save('target.interval-rounds.v1', completedRounds);
-    save('target.short-break.v1', shortBreakMinutes);
-    save('target.long-break.v1', longBreakMinutes);
-  }, [focus, minutes, completedRounds, shortBreakMinutes, longBreakMinutes]);
-  useEffect(() => { save('target.sessions.v1', sessions); }, [sessions]);
+    save('target.focus.v1', focus); save('target.clock-mode.v2', mode); save('target.clock-phase.v2', phase);
+    save('target.focus-minutes.v1', minutes); save('target.interval-rounds.v1', completedRounds);
+    save('target.short-break.v1', shortBreakMinutes); save('target.long-break.v1', longBreakMinutes);
+    save('target.long-break-every.v2', longBreakEvery); save('target.active-subject.v2', subject);
+    save('target.active-task.v2', task); save('target.active-questions.v2', questions);
+    save('target.session-started.v2', sessionStartedAt); save('target.stopwatch.v2', stopwatch);
+    save('target.sessions.v1', sessions); save('target.subjects.v2', subjects);
+    save('target.schedule.v2', schedule); save('target.preferences.v2', prefs);
+  }, [focus, mode, phase, minutes, completedRounds, shortBreakMinutes, longBreakMinutes,
+    longBreakEvery, subject, task, questions, sessionStartedAt, stopwatch, sessions, subjects, schedule, prefs]);
 
   const navigate = useCallback((next: Tab) => {
     if (next === tab) return;
-    window.history.pushState(
-      { targetTab: next },
-      '',
-      window.location.pathname + window.location.search + '#' + next
-    );
-    historyDepth.current += 1;
-    setTab(next);
-    setShowSettings(false);
+    window.history.pushState({ targetTab: next }, '', window.location.pathname + window.location.search + '#' + next);
+    historyDepth.current += 1; setTab(next); setShowSettings(false);
   }, [tab]);
-
   const goBack = useCallback(() => {
-    if (showSettings) {
-      setShowSettings(false);
-      return;
-    }
-    if (historyDepth.current > 0) {
-      window.history.back();
-      return;
-    }
+    if (showSettings) { setShowSettings(false); return; }
+    if (historyDepth.current > 0) { window.history.back(); return; }
     if (tab !== 'overview') {
       setTab('overview');
-      window.history.replaceState(
-        { targetTab: 'overview' },
-        '',
-        window.location.pathname + window.location.search + '#overview'
-      );
+      window.history.replaceState({ targetTab: 'overview' }, '', window.location.pathname + window.location.search + '#overview');
       return;
     }
     if (Capacitor.isNativePlatform()) void NativeApp.exitApp();
   }, [showSettings, tab]);
-
   backHandler.current = goBack;
-
   useEffect(() => {
     const initial = window.location.hash.slice(1);
     if (isTab(initial)) setTab(initial);
-    window.history.replaceState(
-      { targetTab: isTab(initial) ? initial : 'overview' },
-      '',
-      window.location.pathname + window.location.search + '#' + (isTab(initial) ? initial : 'overview')
-    );
-
+    window.history.replaceState({ targetTab: isTab(initial) ? initial : 'overview' }, '',
+      window.location.pathname + window.location.search + '#' + (isTab(initial) ? initial : 'overview'));
     const onPopState = (event: PopStateEvent) => {
       historyDepth.current = Math.max(0, historyDepth.current - 1);
       const destination = (event.state as { targetTab?: unknown } | null)?.targetTab;
-      setTab(isTab(destination) ? destination : 'overview');
-      setShowSettings(false);
+      setTab(isTab(destination) ? destination : 'overview'); setShowSettings(false);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
-
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     let mounted = true;
     const listeners: { remove: () => Promise<void> }[] = [];
-    void NativeApp.addListener('backButton', () => backHandler.current())
-      .then(handle => {
-        if (mounted) listeners.push(handle);
-        else void handle.remove();
-      })
-      .catch(() => undefined);
+    void NativeApp.addListener('backButton', () => backHandler.current()).then(handle => {
+      if (mounted) listeners.push(handle); else void handle.remove();
+    }).catch(() => undefined);
     void NativeApp.addListener('edgeGesture', event => {
       if (event.phase === 'commit') backHandler.current();
-    })
-      .then(handle => {
-        if (mounted) listeners.push(handle);
-        else void handle.remove();
-      })
-      .catch(() => undefined);
-    return () => {
-      mounted = false;
-      for (const listener of listeners) void listener.remove();
-    };
+    }).then(handle => {
+      if (mounted) listeners.push(handle); else void handle.remove();
+    }).catch(() => undefined);
+    return () => { mounted = false; for (const listener of listeners) void listener.remove(); };
   }, []);
 
   const left = remainingAt(focus, now);
-  useEffect(() => {
-    if (focus.status !== 'running' || left > 0) return;
-
-    if (mode === 'intervals' && phase !== 'focus') {
-      setPhase('focus');
-      setFocus(resetFocus(minutes * 60_000));
-      return;
-    }
-
-    const finished: Session = {
-      id: crypto.randomUUID(),
-      startedAt: Date.now() - focus.durationMs,
-      durationMs: focus.durationMs,
-      subject,
-      task: task.trim(),
-      questions,
-      kind: 'focus'
-    };
-    setSessions(old => [finished, ...old].slice(0, 200));
-    setQuestions(0);
-
-    if (mode === 'intervals') {
-      const next = advanceInterval(phase, completedRounds);
-      setCompletedRounds(next.completedFocusRounds);
-      setPhase(next.phase);
-      const breakDuration = next.phase === 'longBreak' ? longBreakMinutes : shortBreakMinutes;
-      setFocus(resetFocus(breakDuration * 60_000));
-    } else {
-      setFocus(resetFocus(minutes * 60_000));
-    }
-  }, [
-    focus.status, focus.durationMs, left, mode, phase, completedRounds,
-    minutes, shortBreakMinutes, longBreakMinutes, subject, task, questions
-  ]);
-
-  const watchElapsed = stopwatch.elapsed + (stopwatch.running ? now - stopwatch.startedAt : 0);
-  const totalStudy = useMemo(
-    () => sessions.reduce((sum, item) => sum + item.durationMs, 0),
-    [sessions]
-  );
-  const progress = focus.durationMs > 0 ? 1 - left / focus.durationMs : 0;
   const timerRunning = focus.status === 'running';
+  const watchElapsed = stopwatch.elapsed + (stopwatch.running ? now - stopwatch.startedAt : 0);
+  const flowIsBreak = mode === 'flowtime' && phase !== 'focus';
+  const stopwatchMode = mode === 'stopwatch' || (mode === 'flowtime' && !flowIsBreak);
   const anyClockRunning = timerRunning || stopwatch.running;
   const finishAt = new Date(now + left);
+  const totalStudy = useMemo(() => sessions.reduce((sum, item) => sum + item.durationMs, 0), [sessions]);
+  const todaySessions = useMemo(() => sessions.filter(item => asDateInput(item.startedAt) === asDateInput(now)), [sessions, now]);
+  const todayStudy = todaySessions.reduce((sum, item) => sum + item.durationMs, 0);
+  const nextBlock = useMemo(() => schedule.filter(item => !item.done && !item.skipped && item.startsAt >= now - item.durationMinutes * 60_000)
+    .sort((a, b) => a.startsAt - b.startsAt)[0], [schedule, now]);
 
-  function toggleFocus() {
-    const timestamp = Date.now();
-    setFocus(focus.status === 'running'
-      ? pauseFocus(focus, timestamp)
-      : startFocus(focus, timestamp));
+  async function cancelTimerNotification() {
+    if (!Capacitor.isNativePlatform()) return;
+    try { await LocalNotifications.cancel({ notifications: [{ id: TIMER_NOTIFICATION_ID }] }); } catch { /* no pending alert */ }
   }
-  function resetCurrent() {
-    setPhase('focus');
-    setFocus(resetFocus(minutes * 60_000));
-    setQuestions(0);
+  async function scheduleTimerNotification(endsAt: number, title: string, body: string) {
+    if (!Capacitor.isNativePlatform() || !prefs.notifications) return;
+    try {
+      let permission = await LocalNotifications.checkPermissions();
+      if (permission.display !== 'granted') permission = await LocalNotifications.requestPermissions();
+      if (permission.display !== 'granted') return;
+      await cancelTimerNotification();
+      await LocalNotifications.schedule({ notifications: [{
+        id: TIMER_NOTIFICATION_ID, title, body,
+        schedule: { at: new Date(endsAt), allowWhileIdle: true }
+      }] });
+    } catch { /* device may not support scheduled notifications */ }
   }
+  async function sendFeedback() {
+    if (prefs.vibration && Capacitor.isNativePlatform()) {
+      try { await Haptics.impact({ style: ImpactStyle.Medium }); } catch { /* optional haptics */ }
+    }
+    if (prefs.sound) {
+      try {
+        const AudioContextClass = window.AudioContext;
+        if (AudioContextClass) {
+          const audio = new AudioContextClass();
+          const oscillator = audio.createOscillator(); const gain = audio.createGain();
+          oscillator.type = 'sine'; oscillator.frequency.value = 660;
+          gain.gain.setValueAtTime(0.0001, audio.currentTime);
+          gain.gain.exponentialRampToValueAtTime(0.08, audio.currentTime + 0.025);
+          gain.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.28);
+          oscillator.connect(gain); gain.connect(audio.destination);
+          oscillator.start(); oscillator.stop(audio.currentTime + 0.3);
+          window.setTimeout(() => void audio.close(), 450);
+        }
+      } catch { /* optional sound */ }
+    }
+  }
+  function recordSession(durationMs: number, kind: Session['kind'], startedAt?: number) {
+    const safeDuration = Math.max(0, Math.round(durationMs));
+    if (safeDuration < 1000) return;
+    const finished: Session = {
+      id: sessionId(), startedAt: startedAt ?? (Date.now() - safeDuration),
+      durationMs: safeDuration, subject, task: task.trim(), questions, kind
+    };
+    setSessions(old => [finished, ...old].slice(0, 1000));
+    setQuestions(0); setTask(''); setSessionStartedAt(null);
+  }
+
+  useEffect(() => {
+    if (focus.status !== 'running' || left > 0 || completedAtRef.current === focus.endsAt) return;
+    completedAtRef.current = focus.endsAt;
+    void cancelTimerNotification(); void sendFeedback();
+    if ((mode === 'intervals' || mode === 'flowtime') && phase !== 'focus') {
+      setPhase('focus'); setFocus(resetFocus(minutes * 60_000)); return;
+    }
+    recordSession(focus.durationMs, mode === 'flowtime' ? 'flowtime' : 'focus',
+      sessionStartedAt ?? (Date.now() - focus.durationMs));
+    if (mode === 'intervals') {
+      const next = advanceInterval('focus', completedRounds, longBreakEvery);
+      setCompletedRounds(next.completedFocusRounds); setPhase(next.phase);
+      const breakLength = next.phase === 'longBreak' ? longBreakMinutes : shortBreakMinutes;
+      setFocus(resetFocus(breakLength * 60_000));
+    } else setFocus(resetFocus(minutes * 60_000));
+  }, [focus.status, focus.endsAt, focus.durationMs, left, mode, phase, minutes,
+    completedRounds, longBreakEvery, shortBreakMinutes, longBreakMinutes, sessionStartedAt]);
+
+  useEffect(() => {
+    if (!prefs.keepAwake || !anyClockRunning || !('wakeLock' in navigator)) {
+      if (wakeLockRef.current) { void wakeLockRef.current.release(); wakeLockRef.current = null; }
+      return;
+    }
+    let active = true;
+    void navigator.wakeLock.request('screen').then(lock => {
+      if (active) wakeLockRef.current = lock; else void lock.release();
+    }).catch(() => undefined);
+    return () => { active = false; };
+  }, [prefs.keepAwake, anyClockRunning]);
+
   function setPreset(value: number) {
     const safeValue = Math.min(180, Math.max(1, Math.round(value)));
-    setMinutes(safeValue);
-    setCustomMinutes(String(safeValue));
-    setPhase('focus');
-    setFocus(resetFocus(safeValue * 60_000));
+    setMinutes(safeValue); setCustomMinutes(String(safeValue)); setPhase('focus');
+    setFocus(resetFocus(safeValue * 60_000)); setSessionStartedAt(null); completedAtRef.current = null;
   }
   function applyCustomDuration() {
     const value = Number(customMinutes);
     if (Number.isFinite(value) && value >= 1 && value <= 180) setPreset(value);
   }
   function applyIntervalPreset(focusLength: number, breakLength: number) {
-    setMinutes(focusLength);
-    setCustomMinutes(String(focusLength));
-    setShortBreakMinutes(breakLength);
-    setPhase('focus');
-    setFocus(resetFocus(focusLength * 60_000));
+    setMinutes(focusLength); setCustomMinutes(String(focusLength)); setShortBreakMinutes(breakLength);
+    setPhase('focus'); setFocus(resetFocus(focusLength * 60_000)); setSessionStartedAt(null);
   }
   function switchMode(next: ClockMode) {
     if (anyClockRunning || next === mode) return;
-    setMode(next);
-    setPhase('focus');
-    setFocus(resetFocus(minutes * 60_000));
+    setMode(next); setPhase('focus'); setFocus(resetFocus(minutes * 60_000));
+    setStopwatch({ running: false, elapsed: 0, startedAt: 0 });
+    setSessionStartedAt(null); completedAtRef.current = null;
+  }
+  function toggleFocus() {
+    const timestamp = Date.now();
+    if (focus.status === 'running') {
+      setFocus(pauseFocus(focus, timestamp)); void cancelTimerNotification();
+    } else {
+      const next = startFocus(focus, timestamp); setFocus(next);
+      if (!sessionStartedAt) setSessionStartedAt(timestamp);
+      void scheduleTimerNotification(timestamp + focus.remainingMs,
+        phase === 'focus' ? 'Focus block complete' : 'Break finished',
+        phase === 'focus' ? 'Your study block has ended.' : 'Your break is complete.');
+    }
+  }
+  function finishFocus() {
+    if (!window.confirm('Finish and save this session now?')) return;
+    const elapsed = Math.max(0, focus.durationMs - left);
+    if (phase === 'focus') recordSession(elapsed, mode === 'flowtime' ? 'flowtime' : 'focus',
+      sessionStartedAt ?? (Date.now() - elapsed));
+    void cancelTimerNotification();
+    if (mode === 'intervals' && phase === 'focus') {
+      const next = advanceInterval('focus', completedRounds, longBreakEvery);
+      setCompletedRounds(next.completedFocusRounds); setPhase(next.phase);
+      setFocus(resetFocus((next.phase === 'longBreak' ? longBreakMinutes : shortBreakMinutes) * 60_000));
+    } else { setPhase('focus'); setFocus(resetFocus(minutes * 60_000)); }
+    setSessionStartedAt(null); completedAtRef.current = null;
+  }
+  function discardFocus() {
+    if (!window.confirm('Discard this timer session without saving it?')) return;
+    void cancelTimerNotification(); setFocus(resetFocus(minutes * 60_000)); setPhase('focus');
+    setSessionStartedAt(null); setQuestions(0); setTask(''); completedAtRef.current = null;
+  }
+  function resetCurrent() {
+    if ((timerRunning || focus.status === 'paused') && !window.confirm('Reset this timer and discard its current session?')) return;
+    void cancelTimerNotification(); setFocus(resetFocus(minutes * 60_000)); setPhase('focus');
+    setSessionStartedAt(null); setQuestions(0); setTask(''); completedAtRef.current = null;
   }
   function toggleStopwatch() {
     const timestamp = Date.now();
-    setStopwatch(current => current.running
-      ? { running: false, elapsed: current.elapsed + timestamp - current.startedAt, startedAt: 0 }
-      : { ...current, running: true, startedAt: timestamp });
-  }
-  function resetStopwatch() {
-    setStopwatch({ running: false, elapsed: 0, startedAt: 0 });
+    if (stopwatch.running) {
+      setStopwatch(current => ({ running: false, elapsed: current.elapsed + timestamp - current.startedAt, startedAt: 0 }));
+    } else {
+      if (!sessionStartedAt) setSessionStartedAt(timestamp);
+      setStopwatch(current => ({ ...current, running: true, startedAt: timestamp }));
+    }
   }
   function saveStopwatch() {
     if (watchElapsed < 1000) return;
-    const finished: Session = {
-      id: crypto.randomUUID(),
-      startedAt: Date.now() - watchElapsed,
-      durationMs: watchElapsed,
-      subject,
-      task: task.trim(),
-      questions,
-      kind: 'stopwatch'
+    recordSession(watchElapsed, mode === 'flowtime' ? 'flowtime' : 'stopwatch', sessionStartedAt ?? (Date.now() - watchElapsed));
+    setStopwatch({ running: false, elapsed: 0, startedAt: 0 });
+  }
+  function resetStopwatch() {
+    if (watchElapsed > 0 && !window.confirm('Discard this stopwatch session?')) return;
+    setStopwatch({ running: false, elapsed: 0, startedAt: 0 });
+    setSessionStartedAt(null); setQuestions(0); setTask('');
+  }
+  function skipBreak() {
+    void cancelTimerNotification(); setPhase('focus'); setFocus(resetFocus(minutes * 60_000)); setSessionStartedAt(null);
+  }
+  function extendBreak() {
+    if (phase === 'focus') return;
+    const nextRemaining = left + 5 * 60_000;
+    const next = resetFocus(nextRemaining);
+    setFocus(timerRunning ? startFocus(next, Date.now()) : next);
+    if (timerRunning) void scheduleTimerNotification(Date.now() + nextRemaining, 'Break finished', 'Your extended break is complete.');
+  }
+  function beginFlowBreak() {
+    const elapsed = watchElapsed;
+    if (elapsed < 60_000) return;
+    recordSession(elapsed, 'flowtime', sessionStartedAt ?? Date.now() - elapsed);
+    setStopwatch({ running: false, elapsed: 0, startedAt: 0 });
+    const rest = Math.min(20, Math.max(5, Math.round(elapsed / 300_000))) * 60_000;
+    setPhase('shortBreak'); setFocus(resetFocus(rest)); setSessionStartedAt(null);
+  }
+  function addSubject() {
+    const name = newSubject.trim().slice(0, 32);
+    if (!name || subjects.some(item => item.toLowerCase() === name.toLowerCase())) return;
+    setSubjects(old => [...old, name]); setSubject(name); setBlockSubject(name); setNewSubject('');
+  }
+  function addScheduleBlock() {
+    const startsAt = new Date(blockDate + 'T' + blockTime).getTime();
+    const duration = Math.min(240, Math.max(5, Number(blockDuration) || 45));
+    if (!blockTitle.trim() || !Number.isFinite(startsAt)) return;
+    const id = sessionId(); const notificationId = Math.floor(Math.random() * 1_000_000_000) + 1000;
+    const item: ScheduleBlock = {
+      id, title: blockTitle.trim(), subject: blockSubject, startsAt, durationMinutes: duration,
+      reminder: blockReminder, done: false, skipped: false, notificationId
     };
-    setSessions(old => [finished, ...old].slice(0, 200));
-    resetStopwatch();
-    setQuestions(0);
+    setSchedule(old => [...old, item].sort((a, b) => a.startsAt - b.startsAt)); setBlockTitle('');
+    if (blockReminder && prefs.notifications && Capacitor.isNativePlatform() && startsAt - 5 * 60_000 > Date.now()) {
+      void LocalNotifications.schedule({ notifications: [{
+        id: notificationId, title: 'Study block coming up', body: item.subject + ': ' + item.title,
+        schedule: { at: new Date(startsAt - 5 * 60_000), allowWhileIdle: true }
+      }] }).catch(() => undefined);
+    }
+  }
+  function deleteScheduleBlock(item: ScheduleBlock) {
+    setSchedule(old => old.filter(block => block.id !== item.id));
+    if (Capacitor.isNativePlatform()) void LocalNotifications.cancel({ notifications: [{ id: item.notificationId }] }).catch(() => undefined);
+  }
+  function startBlock(item: ScheduleBlock) {
+    setSubject(item.subject); setTask(item.title); setPreset(Math.min(180, item.durationMinutes));
+    setMode('timer'); setTab('focus');
+    window.history.pushState({ targetTab: 'focus' }, '', window.location.pathname + window.location.search + '#focus');
+    historyDepth.current += 1;
+  }
+  function postponeBlock(item: ScheduleBlock, minutesLater: number) {
+    const updated = { ...item, startsAt: item.startsAt + minutesLater * 60_000 };
+    setSchedule(old => old.map(block => block.id === item.id ? updated : block).sort((a,b)=>a.startsAt-b.startsAt));
+    if (Capacitor.isNativePlatform() && item.reminder && prefs.notifications) {
+      void LocalNotifications.cancel({ notifications: [{ id: item.notificationId }] }).catch(() => undefined);
+      if (updated.startsAt - 5 * 60_000 > Date.now()) void LocalNotifications.schedule({ notifications: [{
+        id: item.notificationId, title: 'Study block coming up', body: updated.subject + ': ' + updated.title,
+        schedule: { at: new Date(updated.startsAt - 5 * 60_000), allowWhileIdle: true }
+      }] }).catch(() => undefined);
+    }
+  }
+  function exportData() {
+    const data = { version: 2, exportedAt: new Date().toISOString(), sessions, schedule, subjects, prefs };
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob); const link = document.createElement('a');
+    link.href = url; link.download = 'target-clock-backup-' + asDateInput(now) + '.json'; link.click(); URL.revokeObjectURL(url);
+  }
+  function restoreData(file?: File) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result)) as Partial<{ sessions: Session[]; schedule: ScheduleBlock[]; subjects: string[]; prefs: Preferences }>;
+        if (!Array.isArray(data.sessions) || !Array.isArray(data.schedule) || !Array.isArray(data.subjects)) throw new Error('Invalid backup');
+        if (!window.confirm('Replace this device saved clock history and schedule with this backup?')) return;
+        setSessions(data.sessions); setSchedule(data.schedule); setSubjects(data.subjects);
+        if (data.prefs) setPrefs({ ...DEFAULT_PREFS, ...data.prefs });
+      } catch { window.alert('This file is not a valid Target clock backup.'); }
+    };
+    reader.readAsText(file);
+  }
+  async function toggleNotifications(enabled: boolean) {
+    if (!enabled) { setPrefs(old => ({ ...old, notifications: false })); return; }
+    if (Capacitor.isNativePlatform()) {
+      try {
+        let permission = await LocalNotifications.checkPermissions();
+        if (permission.display !== 'granted') permission = await LocalNotifications.requestPermissions();
+        setPrefs(old => ({ ...old, notifications: permission.display === 'granted' }));
+      } catch { setPrefs(old => ({ ...old, notifications: false })); }
+    } else if ('Notification' in window) {
+      const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
+      setPrefs(old => ({ ...old, notifications: permission === 'granted' }));
+    }
+  }
+  async function toggleFullscreen() {
+    try {
+      if (!document.fullscreenElement) { await document.documentElement.requestFullscreen(); setFullscreen(true); }
+      else { await document.exitFullscreen(); setFullscreen(false); }
+    } catch { /* fullscreen may be blocked */ }
+  }
+  function updatePreference<K extends keyof Preferences>(key: K, value: Preferences[K]) {
+    setPrefs(old => ({ ...old, [key]: value }));
   }
 
-  const phaseTitle = mode === 'intervals'
+  const phaseTitle = mode === 'intervals' || flowIsBreak
     ? phase === 'focus' ? 'FOCUS BLOCK' : phase === 'shortBreak' ? 'SHORT BREAK' : 'LONG BREAK'
-    : 'COUNTDOWN';
-  const phaseAction = focus.status === 'paused'
-    ? 'Resume'
-    : mode === 'intervals' && phase === 'shortBreak'
-      ? 'Start break'
-      : mode === 'intervals' && phase === 'longBreak'
-        ? 'Start long break'
-        : 'Start focus';
+    : mode === 'flowtime' ? 'FLOWTIME' : 'COUNTDOWN';
+  const phaseAction = focus.status === 'paused' ? 'Resume'
+    : mode === 'intervals' && phase !== 'focus' ? 'Start break' : 'Start focus';
+  const rangeStart = insightRange === 'today' ? new Date(now).setHours(0, 0, 0, 0)
+    : insightRange === 'week' ? now - 7 * 86400_000 : now - 30 * 86400_000;
+  const insightSessions = sessions.filter(item => item.startedAt >= rangeStart);
+  const insightTotal = insightSessions.reduce((sum, item) => sum + item.durationMs, 0);
+  const subjectTotals = subjects.map(name => ({
+    name, duration: insightSessions.filter(item => item.subject === name).reduce((sum, item) => sum + item.durationMs, 0)
+  })).filter(item => item.duration > 0).sort((a, b) => b.duration - a.duration);
+  const maxSubjectDuration = Math.max(1, ...subjectTotals.map(item => item.duration));
+  const dayBars = Array.from({ length: insightRange === 'today' ? 1 : insightRange === 'week' ? 7 : 30 }, (_, index, array) => {
+    const day = new Date(now); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - (array.length - 1 - index));
+    const start = day.getTime(), end = start + 86400_000;
+    return { label: insightRange === 'month' ? String(day.getDate()) : day.toLocaleDateString(undefined, { weekday: 'short' }),
+      duration: insightSessions.filter(item => item.startedAt >= start && item.startedAt < end).reduce((sum, item) => sum + item.durationMs, 0) };
+  });
+  const maxDayDuration = Math.max(1, ...dayBars.map(item => item.duration));
+  const plannedMs = schedule.filter(item => !item.skipped && item.startsAt >= rangeStart && item.startsAt <= now).reduce((sum,item)=>sum+item.durationMinutes*60_000,0);
+  const averageMs = insightSessions.length ? insightTotal / insightSessions.length : 0;
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <button className="brand" onClick={() => navigate('overview')} aria-label="Go to clock home">
-        <span className="brand-mark"><TargetIcon size={21}/></span><span>target</span>
-      </button>
+      <button className="brand" onClick={() => navigate('overview')} aria-label="Go to clock home"><span className="brand-mark"><TargetIcon size={21}/></span><span>target</span></button>
       <div className="side-label">CLOCK</div>
       <nav className="desktop-nav" aria-label="Main navigation">
         <button className={tab === 'overview' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('overview')}><Clock3 size={18}/>Clock</button>
         <button className={tab === 'focus' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('focus')}><Timer size={18}/>Study timer</button>
-        <button className={tab === 'history' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('history')}><History size={18}/>Sessions</button>
+        <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('schedule')}><CalendarDays size={18}/>Schedule</button>
+        <button className={tab === 'insights' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('insights')}><BarChart3 size={18}/>Insights</button>
       </nav>
       <div className="sidebar-bottom"><span className="offline-dot"/>Offline ready</div>
     </aside>
-
     <main className="main">
       <header className="topbar">
-        <button className="mobile-brand" onClick={() => navigate('overview')}>
-          <span className="brand-mark"><TargetIcon size={19}/></span>target
-        </button>
+        <button className="mobile-brand" onClick={() => navigate('overview')}><span className="brand-mark"><TargetIcon size={19}/></span>target</button>
         <div className="top-date">{dateText(new Date(now))}</div>
         <button className="icon-btn" aria-label="Clock settings" onClick={() => setShowSettings(true)}><Settings2 size={19}/></button>
       </header>
 
       {tab === 'overview' && <section className="page">
-        <div className="welcome-row">
-          <div><div className="eyebrow">YOUR LOCAL CLOCK</div><h1>Clock</h1></div>
-          <button className="primary small" onClick={() => navigate('focus')}><Play size={15} fill="currentColor"/> Start studying</button>
-        </div>
-
-        <div className="clock-card">
-          <div className="clock-left">
-            <div className="eyebrow light">LOCAL TIME · {timeZone()}</div>
-            <div className="live-clock">{clockText(new Date(now))}</div>
-            <div className="clock-date">{dateText(new Date(now))}</div>
-          </div>
-          <div className="clock-symbol"><Clock3 size={34}/></div>
-        </div>
-
+        <div className="welcome-row"><div><div className="eyebrow">YOUR LOCAL CLOCK</div><h1>Clock</h1></div><button className="primary small" onClick={() => navigate('focus')}><Play size={15} fill="currentColor"/> Start studying</button></div>
+        <div className="clock-card"><div className="clock-left"><div className="eyebrow light">LOCAL TIME · {timeZone()}</div><div className="live-clock">{clockText(new Date(now), prefs.hour12, prefs.showSeconds)}</div><div className="clock-date">{dateText(new Date(now))}</div></div><div className="clock-symbol"><Clock3 size={34}/></div></div>
         <div className="stats-grid">
-          <div className="stat-card"><div className="stat-head"><span>RECORDED STUDY</span><Clock3 size={16}/></div><strong>{formatDuration(totalStudy)}</strong><small>Saved study time</small></div>
-          <div className="stat-card"><div className="stat-head"><span>SESSIONS</span><Flame size={16}/></div><strong>{sessions.length}</strong><small>Saved sessions</small></div>
-          <div className="stat-card"><div className="stat-head"><span>QUESTIONS</span><Check size={16}/></div><strong>{sessions.reduce((sum, item) => sum + item.questions, 0)}</strong><small>Logged in sessions</small></div>
+          <div className="stat-card"><div className="stat-head"><span>TODAY'S STUDY</span><Clock3 size={16}/></div><strong>{formatDuration(todayStudy)}</strong><small>Saved focus time</small></div>
+          <div className="stat-card"><div className="stat-head"><span>SESSIONS</span><Flame size={16}/></div><strong>{todaySessions.length}</strong><small>Today</small></div>
+          <div className="stat-card"><div className="stat-head"><span>QUESTIONS</span><Check size={16}/></div><strong>{todaySessions.reduce((sum, item) => sum + item.questions, 0)}</strong><small>Logged today</small></div>
         </div>
-
+        {nextBlock && <div className="next-block-card"><div className="next-block-top"><span className="eyebrow">UP NEXT</span><span className="count-pill">{nextBlock.startsAt <= now ? 'Scheduled now' : 'In ' + formatDuration(nextBlock.startsAt - now)}</span></div><h2>{nextBlock.title}</h2><p>{nextBlock.subject} · {timeText(new Date(nextBlock.startsAt), prefs.hour12)} · {nextBlock.durationMinutes} min</p><button className="primary small" onClick={() => startBlock(nextBlock)}><Play size={14} fill="currentColor"/> Start block</button></div>}
         <div className="section-heading"><div><div className="eyebrow">CLOCK MODES</div><h2>Choose how to time your study</h2></div></div>
         <div className="tool-grid">
-          <button className="tool-card" onClick={() => { switchMode('timer'); navigate('focus'); }}>
-            <span className="tool-icon lime"><Timer size={21}/></span>
-            <span><b>Countdown timer</b><small>Set a focused study duration</small></span><ArrowRight size={17}/>
-          </button>
-          <button className="tool-card" onClick={() => { switchMode('intervals'); navigate('focus'); }}>
-            <span className="tool-icon violet"><CalendarClock size={21}/></span>
-            <span><b>Study intervals</b><small>Focus blocks with planned breaks</small></span><ArrowRight size={17}/>
-          </button>
-          <button className="tool-card" onClick={() => { switchMode('stopwatch'); navigate('focus'); }}>
-            <span className="tool-icon blue"><AlarmClock size={21}/></span>
-            <span><b>Stopwatch</b><small>Measure open-ended study time</small></span><ArrowRight size={17}/>
-          </button>
+          <button className="tool-card" onClick={() => { switchMode('timer'); navigate('focus'); }}><span className="tool-icon lime"><Timer size={21}/></span><span><b>Countdown timer</b><small>Set a focused study duration</small></span><ArrowRight size={17}/></button>
+          <button className="tool-card" onClick={() => { switchMode('intervals'); navigate('focus'); }}><span className="tool-icon violet"><CalendarClock size={21}/></span><span><b>Study intervals</b><small>Focus blocks with planned breaks</small></span><ArrowRight size={17}/></button>
+          <button className="tool-card" onClick={() => { switchMode('flowtime'); navigate('focus'); }}><span className="tool-icon blue"><Zap size={21}/></span><span><b>Flowtime</b><small>Study at your own pace</small></span><ArrowRight size={17}/></button>
+          <button className="tool-card" onClick={() => { switchMode('stopwatch'); navigate('focus'); }}><span className="tool-icon blue"><AlarmClock size={21}/></span><span><b>Stopwatch</b><small>Measure open-ended study time</small></span><ArrowRight size={17}/></button>
         </div>
-
-        <div className="section-heading recent-heading">
-          <div><div className="eyebrow">RECENT ACTIVITY</div><h2>Latest sessions</h2></div>
-          <button className="text-btn" onClick={() => navigate('history')}>View all <ArrowRight size={14}/></button>
-        </div>
-        {sessions.length === 0
-          ? <div className="empty-state"><History size={22}/><span>No sessions recorded yet</span></div>
-          : <SessionList sessions={sessions.slice(0, 3)}/>}
+        <div className="section-heading recent-heading"><div><div className="eyebrow">RECENT ACTIVITY</div><h2>Latest sessions</h2></div><button className="text-btn" onClick={() => navigate('insights')}>View insights <ArrowRight size={14}/></button></div>
+        {sessions.length === 0 ? <div className="empty-state"><History size={22}/><span>No sessions recorded yet</span></div> : <SessionList sessions={sessions.slice(0, 3)} onDelete={id => setSessions(old => old.filter(item => item.id !== id))}/>}
       </section>}
 
       {tab === 'focus' && <section className="page focus-page">
-        <div className="welcome-row">
-          <div className="page-title-group">
-            <button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button>
-            <div><div className="eyebrow">CLOCK MODES</div><h1>Study timer</h1></div>
-          </div>
+        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">CLOCK MODES</div><h1>Study timer</h1></div></div>
           <div className="mode-switch" role="group" aria-label="Clock mode">
             <button className={mode === 'timer' ? 'selected' : ''} disabled={anyClockRunning && mode !== 'timer'} onClick={() => switchMode('timer')}>Timer</button>
             <button className={mode === 'intervals' ? 'selected' : ''} disabled={anyClockRunning && mode !== 'intervals'} onClick={() => switchMode('intervals')}>Intervals</button>
+            <button className={mode === 'flowtime' ? 'selected' : ''} disabled={anyClockRunning && mode !== 'flowtime'} onClick={() => switchMode('flowtime')}>Flowtime</button>
             <button className={mode === 'stopwatch' ? 'selected' : ''} disabled={anyClockRunning && mode !== 'stopwatch'} onClick={() => switchMode('stopwatch')}>Stopwatch</button>
           </div>
         </div>
-
         <div className="focus-layout">
           <div className="timer-card">
-            {mode !== 'stopwatch' ? <>
-              <div className="timer-top">
-                <span className="live-tag"><span/> {timerRunning ? 'RUNNING' : focus.status === 'paused' ? 'PAUSED' : mode === 'intervals' && phase !== 'focus' ? 'BREAK READY' : 'READY'}</span>
-                <span className="timer-label">{phaseTitle}</span>
-              </div>
-              <div className="timer-ring" style={{'--progress': Math.max(0, Math.min(1, progress)) * 100 + '%'} as React.CSSProperties}>
-                <div className="ring-inner">
-                  <div className="timer-value">{formatDuration(left)}</div>
-                  <div className="timer-caption">REMAINING</div>
-                </div>
-              </div>
-              <div className="timer-subline">
-                <span>{timerRunning ? 'Ends at' : 'Would end at'} {timeText(finishAt)}</span>
-                {mode === 'intervals' && <span>{phase === 'focus' ? 'Round ' + (completedRounds % 4 + 1) + ' of 4' : 'After round ' + completedRounds}</span>}
-              </div>
-
-              {mode === 'timer' ? <div className="preset-row">
-                {[15, 25, 45, 60].map(value =>
-                  <button key={value} className={minutes === value ? 'preset active' : 'preset'} disabled={timerRunning} aria-pressed={minutes === value} onClick={() => setPreset(value)}>{value} min</button>
-                )}
-              </div> : <div className="cycle-summary">
-                <span className="cycle-dot active"/><span className={phase === 'focus' ? 'cycle-text active' : 'cycle-text'}>Focus {minutes}m</span>
-                <span className="cycle-divider"/>
-                <span className="cycle-dot break"/><span className={phase !== 'focus' ? 'cycle-text active' : 'cycle-text'}>Break {phase === 'longBreak' ? longBreakMinutes : shortBreakMinutes}m</span>
-              </div>}
-
-              <div className="timer-actions">
-                <button className="primary main-action" onClick={toggleFocus}>
-                  {timerRunning ? <><Pause size={17} fill="currentColor"/> Pause</> : <><Play size={17} fill="currentColor"/> {phaseAction}</>}
-                </button>
-                <button className="secondary" onClick={resetCurrent} aria-label="Reset timer"><RotateCcw size={18}/></button>
-              </div>
-              {mode === 'intervals' && focus.status === 'idle' && phase !== 'focus' &&
-                <p className="phase-hint">That focus block is complete. Start your break when you are ready.</p>}
+            {!stopwatchMode ? <>
+              <div className="timer-top"><span className="live-tag"><span/> {timerRunning ? 'RUNNING' : focus.status === 'paused' ? 'PAUSED' : ((mode === 'intervals' && phase !== 'focus') || flowIsBreak) ? 'BREAK READY' : 'READY'}</span><span className="timer-label">{phaseTitle}</span></div>
+              <div className="timer-ring" style={{'--progress': Math.max(0, Math.min(1, 1 - left / Math.max(1, focus.durationMs))) * 100 + '%'} as React.CSSProperties}><div className="ring-inner"><div className="timer-value">{formatDuration(left)}</div><div className="timer-caption">REMAINING</div></div></div>
+              <div className="timer-subline"><span>{timerRunning ? 'Ends at' : 'Would end at'} {timeText(finishAt, prefs.hour12)}</span>{mode === 'intervals' && <span>Round {completedRounds % longBreakEvery + 1} of {longBreakEvery}</span>}</div>
+              {mode === 'timer' && <div className="preset-row">{[15,25,45,60].map(value=><button key={value} className={minutes === value ? 'preset active' : 'preset'} disabled={timerRunning || focus.status === 'paused'} aria-pressed={minutes === value} onClick={()=>setPreset(value)}>{value} min</button>)}</div>}
+              {(mode === 'intervals' || flowIsBreak) && <div className="cycle-summary"><span className="cycle-dot active"/><span className="cycle-text">Focus {minutes}m</span><span className="cycle-divider"/><span className="cycle-dot break"/><span className="cycle-text active">Break {phase === 'longBreak' ? longBreakMinutes : shortBreakMinutes}m</span></div>}
+              <div className="timer-actions"><button className="primary main-action" onClick={toggleFocus}>{timerRunning ? <><Pause size={17} fill="currentColor"/> Pause</> : <><Play size={17} fill="currentColor"/> {phaseAction}</>}</button><button className="secondary" onClick={resetCurrent} aria-label="Reset timer"><RotateCcw size={18}/></button></div>
+              {(timerRunning || focus.status === 'paused') && phase === 'focus' && <button className="finish-session-btn" onClick={finishFocus}><Check size={15}/> Finish and save session</button>}
+              {(timerRunning || focus.status === 'paused') && <button className="discard-session-btn" onClick={discardFocus}>Discard session</button>}
+              {phase !== 'focus' && <div className="break-actions"><button className="secondary" onClick={skipBreak}><SkipForward size={15}/> Skip break</button><button className="secondary" onClick={extendBreak}><Plus size={15}/> Add 5 min</button></div>}
+              {mode === 'intervals' && phase === 'shortBreak' && focus.status === 'idle' && <p className="phase-hint">Your focus block is complete. Start your break when ready.</p>}
             </> : <>
-              <div className="timer-top">
-                <span className="live-tag"><span/> {stopwatch.running ? 'RUNNING' : watchElapsed > 0 ? 'PAUSED' : 'READY'}</span>
-                <span className="timer-label">STOPWATCH</span>
-              </div>
-              <div className="stopwatch-face">
-                <div className="stopwatch-value">{formatDuration(watchElapsed)}</div>
-                <div className="timer-caption">ELAPSED TIME</div>
-              </div>
+              <div className="timer-top"><span className="live-tag"><span/> {stopwatch.running ? 'RUNNING' : watchElapsed > 0 ? 'PAUSED' : 'READY'}</span><span className="timer-label">{mode === 'flowtime' ? 'FLOWTIME' : 'STOPWATCH'}</span></div>
+              <div className="stopwatch-face"><div className="stopwatch-value">{formatDuration(watchElapsed)}</div><div className="timer-caption">ELAPSED TIME</div></div>
               <div className="timer-subline"><span>Counts actual elapsed time</span><span>Open-ended</span></div>
-              <div className="timer-actions stopwatch-actions">
-                <button className="primary main-action" onClick={toggleStopwatch}>
-                  {stopwatch.running ? <><Pause size={17} fill="currentColor"/> Pause</> : <><Play size={17} fill="currentColor"/> {watchElapsed ? 'Resume' : 'Start stopwatch'}</>}
-                </button>
-                <button className="secondary" onClick={resetStopwatch} aria-label="Reset stopwatch"><RotateCcw size={18}/></button>
-                {!stopwatch.running && watchElapsed > 0 && <button className="secondary save-btn" onClick={saveStopwatch}><Check size={17}/> Save</button>}
-              </div>
+              <div className="timer-actions stopwatch-actions"><button className="primary main-action" onClick={toggleStopwatch}>{stopwatch.running ? <><Pause size={17} fill="currentColor"/> Pause</> : <><Play size={17} fill="currentColor"/> {watchElapsed ? 'Resume' : 'Start'}</>}</button><button className="secondary" onClick={resetStopwatch} aria-label="Reset stopwatch"><RotateCcw size={18}/></button>{!stopwatch.running && watchElapsed > 0 && <button className="secondary save-btn" onClick={saveStopwatch}><Check size={17}/> Save</button>}</div>
+              {mode === 'flowtime' && watchElapsed >= 60_000 && <button className="finish-session-btn" onClick={beginFlowBreak}><Coffee size={15}/> Finish focus and take a break</button>}
+              {mode === 'stopwatch' && watchElapsed > 0 && !stopwatch.running && <button className="finish-session-btn" onClick={saveStopwatch}><Check size={15}/> Finish and save session</button>}
             </>}
+            <div className="timer-utility-row"><button className="text-btn" onClick={toggleFullscreen}><Expand size={15}/>{fullscreen ? 'Exit fullscreen' : 'Fullscreen'}</button><span>Session is saved on this device</span></div>
           </div>
-
           <div className="focus-side">
-            <div className="panel">
-              <div className="panel-title">SESSION SETUP <ChevronDown size={15}/></div>
-              <label className="field-label" htmlFor="subject">Subject</label>
-              <select id="subject" value={subject} onChange={event => setSubject(event.target.value)}>
-                <option>Physics</option><option>Chemistry</option><option>Mathematics</option><option>Biology</option><option>Other</option>
-              </select>
-              <label className="field-label task-label" htmlFor="study-task">What are you working on?</label>
-              <input id="study-task" className="task-input" value={task} onChange={event => setTask(event.target.value)} maxLength={80} placeholder="e.g. Rotational motion practice"/>
-              <div className="question-row">
-                <div><label className="field-label">Questions solved</label><small>Count as you work</small></div>
-                <div className="stepper">
-                  <button aria-label="Decrease questions" onClick={() => setQuestions(value => Math.max(0, value - 1))}>−</button>
-                  <b>{questions}</b>
-                  <button aria-label="Increase questions" onClick={() => setQuestions(value => value + 1)}>+</button>
-                </div>
-              </div>
-              <div className="save-note"><Check size={15}/> Session details are saved with completed focus time.</div>
+            <div className="panel"><div className="panel-title">SESSION SETUP <ChevronDown size={15}/></div>
+              <label className="field-label" htmlFor="subject">Subject</label><select id="subject" value={subject} disabled={anyClockRunning} onChange={event=>setSubject(event.target.value)}>{subjects.map(item=><option key={item}>{item}</option>)}</select>
+              <label className="field-label task-label" htmlFor="study-task">What are you working on?</label><input id="study-task" className="task-input" value={task} disabled={anyClockRunning} onChange={event=>setTask(event.target.value)} maxLength={100} placeholder="e.g. Rotational motion practice"/>
+              <div className="question-row"><div><label className="field-label">Questions solved</label><small>Count as you work</small></div><div className="stepper"><button aria-label="Decrease questions" disabled={anyClockRunning} onClick={()=>setQuestions(value=>Math.max(0,value-1))}>−</button><b>{questions}</b><button aria-label="Increase questions" disabled={anyClockRunning} onClick={()=>setQuestions(value=>value+1)}>+</button></div></div>
+              <div className="save-note"><Check size={15}/> Session context is restored if the app closes.</div>
             </div>
-
-            {mode !== 'stopwatch' && <>
-            <div className="panel">
-              <div className="panel-title">{mode === 'intervals' ? 'INTERVAL PLAN' : 'DURATION'} <Timer size={15}/></div>
+            {mode !== 'stopwatch' && mode !== 'flowtime' && <div className="panel"><div className="panel-title">{mode === 'intervals' ? 'INTERVAL PLAN' : 'DURATION'} <Timer size={15}/></div>
               {mode === 'intervals' ? <>
-                <div className="field-label">Study and short-break presets</div>
-                <div className="interval-presets">
-                  <button className={minutes === 12 && shortBreakMinutes === 3 ? 'interval-preset active' : 'interval-preset'} disabled={timerRunning} onClick={() => applyIntervalPreset(12, 3)}><b>12 / 3</b><small>Short blocks</small></button>
-                  <button className={minutes === 24 && shortBreakMinutes === 6 ? 'interval-preset active' : 'interval-preset'} disabled={timerRunning} onClick={() => applyIntervalPreset(24, 6)}><b>24 / 6</b><small>Balanced</small></button>
-                  <button className={minutes === 25 && shortBreakMinutes === 5 ? 'interval-preset active' : 'interval-preset'} disabled={timerRunning} onClick={() => applyIntervalPreset(25, 5)}><b>25 / 5</b><small>Classic</small></button>
+                <div className="field-label">Study and short-break presets</div><div className="interval-presets">
+                  <button className={minutes===12&&shortBreakMinutes===3?'interval-preset active':'interval-preset'} disabled={anyClockRunning||focus.status==='paused'} onClick={()=>applyIntervalPreset(12,3)}><b>12 / 3</b><small>Short blocks</small></button>
+                  <button className={minutes===24&&shortBreakMinutes===6?'interval-preset active':'interval-preset'} disabled={anyClockRunning||focus.status==='paused'} onClick={()=>applyIntervalPreset(24,6)}><b>24 / 6</b><small>Balanced</small></button>
+                  <button className={minutes===25&&shortBreakMinutes===5?'interval-preset active':'interval-preset'} disabled={anyClockRunning||focus.status==='paused'} onClick={()=>applyIntervalPreset(25,5)}><b>25 / 5</b><small>Classic</small></button>
                 </div>
-                <div className="duration-fields">
-                  <label><span>Focus minutes</span><input type="number" min="1" max="180" value={customMinutes} disabled={timerRunning} onChange={event => setCustomMinutes(event.target.value)}/></label>
-                  <label><span>Short break</span><input type="number" min="1" max="30" value={shortBreakMinutes} disabled={timerRunning} onChange={event => {
-                    const value = Math.min(30, Math.max(1, Number(event.target.value) || 1));
-                    setShortBreakMinutes(value);
-                    if (phase === 'shortBreak' && focus.status !== 'running') setFocus(resetFocus(value * 60_000));
-                  }}/></label>
-                  <label><span>Long break</span><input type="number" min="1" max="60" value={longBreakMinutes} disabled={timerRunning} onChange={event => {
-                    const value = Math.min(60, Math.max(1, Number(event.target.value) || 1));
-                    setLongBreakMinutes(value);
-                    if (phase === 'longBreak' && focus.status !== 'running') setFocus(resetFocus(value * 60_000));
-                  }}/></label>
-                </div>
-                <button className="apply-duration" disabled={timerRunning} onClick={() => applyCustomDuration()}>Apply focus duration</button>
-                <p className="interval-note">A long break is offered after every 4 completed focus blocks. The next block only starts when you choose it.</p>
+                <div className="duration-fields"><label><span>Focus minutes</span><input type="number" min="1" max="180" value={customMinutes} disabled={anyClockRunning||focus.status==='paused'} onChange={event=>setCustomMinutes(event.target.value)}/></label><label><span>Short break</span><input type="number" min="1" max="30" value={shortBreakMinutes} disabled={anyClockRunning} onChange={event=>setShortBreakMinutes(Math.min(30,Math.max(1,Number(event.target.value)||1)))}/></label><label><span>Long break</span><input type="number" min="1" max="60" value={longBreakMinutes} disabled={anyClockRunning} onChange={event=>setLongBreakMinutes(Math.min(60,Math.max(1,Number(event.target.value)||1)))}/></label></div>
+                <div className="duration-fields one-field"><label><span>Long break after focus blocks</span><input type="number" min="2" max="12" value={longBreakEvery} disabled={anyClockRunning} onChange={event=>setLongBreakEvery(Math.min(12,Math.max(2,Number(event.target.value)||4)))}/></label></div>
+                <button className="apply-duration" disabled={anyClockRunning||focus.status==='paused'} onClick={applyCustomDuration}>Apply focus duration</button><p className="interval-note">Breaks are optional. The next focus block only starts when you choose it.</p>
               </> : <>
-                <div className="field-label">Quick durations</div>
-                <div className="preset-row setting-presets">
-                  {[15, 25, 45, 60].map(value =>
-                    <button key={value} className={minutes === value ? 'preset active' : 'preset'} disabled={timerRunning} onClick={() => setPreset(value)}>{value}m</button>
-                  )}
-                </div>
-                <div className="custom-duration">
-                  <label className="field-label" htmlFor="custom-minutes">Custom minutes (1–180)</label>
-                  <div className="custom-duration-row">
-                    <input id="custom-minutes" type="number" min="1" max="180" value={customMinutes} disabled={timerRunning} onChange={event => setCustomMinutes(event.target.value)}/>
-                    <button className="apply-duration" disabled={timerRunning} onClick={applyCustomDuration}>Apply</button>
-                  </div>
-                </div>
+                <div className="field-label">Quick durations</div><div className="preset-row setting-presets">{[15,25,45,60].map(value=><button key={value} className={minutes===value?'preset active':'preset'} disabled={anyClockRunning||focus.status==='paused'} onClick={()=>setPreset(value)}>{value}m</button>)}</div>
+                <div className="custom-duration"><label className="field-label" htmlFor="custom-minutes">Custom minutes (1–180)</label><div className="custom-duration-row"><input id="custom-minutes" type="number" min="1" max="180" value={customMinutes} disabled={anyClockRunning||focus.status==='paused'} onChange={event=>setCustomMinutes(event.target.value)}/><button className="apply-duration" disabled={anyClockRunning||focus.status==='paused'} onClick={applyCustomDuration}>Apply</button></div></div>
               </>}
-            </div>
-            </>}
-            <div className="panel quick-panel">
-              <button className="quick-row" onClick={() => navigate('history')}><History size={17}/> Session history <ArrowRight size={15}/></button>
-              <button className="quick-row" onClick={() => setShowSettings(true)}><Settings2 size={17}/> Clock preferences <ArrowRight size={15}/></button>
-            </div>
+            </div>}
+            <div className="panel quick-panel"><button className="quick-row" onClick={()=>navigate('schedule')}><CalendarDays size={17}/> Today's schedule <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>navigate('insights')}><BarChart3 size={17}/> Study insights <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>setShowSettings(true)}><Settings2 size={17}/> Clock preferences <ArrowRight size={15}/></button></div>
           </div>
         </div>
       </section>}
 
-      {tab === 'history' && <section className="page">
-        <div className="welcome-row">
-          <div className="page-title-group">
-            <button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button>
-            <div><div className="eyebrow">RECORDED CLOCK ACTIVITY</div><h1>Sessions</h1></div>
+      {tab === 'schedule' && <section className="page">
+        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">PLAN YOUR STUDY TIME</div><h1>Schedule</h1></div></div><span className="count-pill">{schedule.filter(item=>!item.done&&!item.skipped).length} upcoming</span></div>
+        <div className="planner-layout">
+          <div className="panel planner-form"><div className="panel-title">ADD A STUDY BLOCK <Plus size={16}/></div>
+            <label className="field-label" htmlFor="block-title">What will you study?</label><input id="block-title" className="task-input" value={blockTitle} maxLength={100} onChange={event=>setBlockTitle(event.target.value)} placeholder="e.g. Electrostatics numericals"/>
+            <label className="field-label task-label" htmlFor="block-subject">Subject</label><select id="block-subject" value={blockSubject} onChange={event=>setBlockSubject(event.target.value)}>{subjects.map(item=><option key={item}>{item}</option>)}</select>
+            <div className="schedule-fields"><label><span>Date</span><input type="date" value={blockDate} onChange={event=>setBlockDate(event.target.value)}/></label><label><span>Start time</span><input type="time" value={blockTime} onChange={event=>setBlockTime(event.target.value)}/></label><label><span>Duration (min)</span><input type="number" min="5" max="240" value={blockDuration} onChange={event=>setBlockDuration(event.target.value)}/></label></div>
+            <label className="toggle-row"><input type="checkbox" checked={blockReminder} onChange={event=>setBlockReminder(event.target.checked)}/><span><Bell size={16}/> Remind me 5 minutes before</span></label>
+            <button className="primary full" disabled={!blockTitle.trim()} onClick={addScheduleBlock}><Plus size={16}/> Add to schedule</button>
+            {!Capacitor.isNativePlatform() && <p className="interval-note">Scheduled alerts are available in the Android app. Your schedule works offline on this device.</p>}
           </div>
-          <span className="count-pill">{sessions.length} saved</span>
+          <div className="schedule-list-panel"><div className="section-heading"><div><div className="eyebrow">{dateText(new Date(now))}</div><h2>Planned blocks</h2></div></div>
+            {schedule.length===0?<div className="empty-state tall"><CalendarDays size={24}/><span>Your schedule is empty</span><small>Add a block to organise your study time.</small></div>:
+              <div className="schedule-list">{[...schedule].sort((a,b)=>a.startsAt-b.startsAt).map(item=><div className={'schedule-item '+(item.done?'is-done ':'')+(item.skipped?'is-skipped':'')} key={item.id}>
+                <div className="schedule-time"><b>{timeText(new Date(item.startsAt),prefs.hour12)}</b><small>{item.durationMinutes} min</small></div>
+                <div className="schedule-main"><b>{item.title}</b><small>{item.subject} · {new Date(item.startsAt).toLocaleDateString()}</small>
+                  <div className="schedule-actions">{!item.done&&!item.skipped&&<><button className="text-btn" onClick={()=>startBlock(item)}><Play size={13}/> Start</button><button className="text-btn" onClick={()=>setSchedule(old=>old.map(block=>block.id===item.id?{...block,done:true}:block))}><Check size={13}/> Done</button><button className="text-btn" onClick={()=>postponeBlock(item,15)}>+15m</button><button className="text-btn" onClick={()=>postponeBlock(item,60)}>+1h</button><button className="text-btn" onClick={()=>setSchedule(old=>old.map(block=>block.id===item.id?{...block,skipped:true}:block))}>Skip</button></>}
+                    <button className="text-btn danger-text" onClick={()=>deleteScheduleBlock(item)}><Trash2 size={13}/> Remove</button></div>
+                </div><span className="status-label">{item.done?'Done':item.skipped?'Skipped':'Planned'}</span>
+              </div>)}</div>}
+          </div>
         </div>
-        {sessions.length === 0
-          ? <div className="empty-state tall"><History size={24}/><span>No sessions recorded yet</span></div>
-          : <SessionList sessions={sessions}/>}
+      </section>}
+
+      {tab === 'insights' && <section className="page">
+        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">YOUR RECORDED TIME</div><h1>Insights</h1></div></div><button className="secondary" onClick={exportData}><Download size={15}/> Export</button></div>
+        <div className="range-switch"><button className={insightRange==='today'?'selected':''} onClick={()=>setInsightRange('today')}>Today</button><button className={insightRange==='week'?'selected':''} onClick={()=>setInsightRange('week')}>7 days</button><button className={insightRange==='month'?'selected':''} onClick={()=>setInsightRange('month')}>30 days</button></div>
+        <div className="stats-grid insights-stats"><div className="stat-card"><div className="stat-head"><span>FOCUS TIME</span><Clock3 size={16}/></div><strong>{formatDuration(insightTotal)}</strong><small>Recorded in range</small></div><div className="stat-card"><div className="stat-head"><span>SESSIONS</span><History size={16}/></div><strong>{insightSessions.length}</strong><small>Completed</small></div><div className="stat-card"><div className="stat-head"><span>QUESTIONS</span><Check size={16}/></div><strong>{insightSessions.reduce((sum,item)=>sum+item.questions,0)}</strong><small>Logged</small></div></div>
+        <div className="stats-grid insights-stats secondary-stats"><div className="stat-card"><div className="stat-head"><span>AVERAGE SESSION</span><Clock3 size={16}/></div><strong>{formatDuration(averageMs)}</strong><small>Per completed session</small></div><div className="stat-card"><div className="stat-head"><span>PLANNED TIME</span><CalendarDays size={16}/></div><strong>{formatDuration(plannedMs)}</strong><small>Blocks scheduled up to now</small></div><div className="stat-card"><div className="stat-head"><span>RECORDED ALL TIME</span><History size={16}/></div><strong>{formatDuration(totalStudy)}</strong><small>Saved study time</small></div></div>
+        <div className="insights-grid"><div className="panel"><div className="panel-title">FOCUS TIME BY DAY <BarChart3 size={16}/></div><div className={'day-chart '+(insightRange==='month'?'month-chart':'')}>{dayBars.map((item,index)=><div className="day-column" key={item.label+'-'+index}><div className="day-bar-track"><div className="day-bar" style={{height:(item.duration?Math.max(3,item.duration/maxDayDuration*100):0)+'%'}}/></div><small>{item.label}</small></div>)}</div></div>
+          <div className="panel"><div className="panel-title">TIME BY SUBJECT <Clock3 size={16}/></div>{subjectTotals.length===0?<div className="empty-inline">No subject time recorded in this range.</div>:<div className="subject-breakdown">{subjectTotals.map(item=><div className="subject-total" key={item.name}><div><b>{item.name}</b><small>{formatDuration(item.duration)}</small></div><div className="subject-track"><span style={{width:(item.duration/maxSubjectDuration*100)+'%'}}/></div></div>)}</div>}</div>
+        </div>
+        <div className="section-heading recent-heading"><div><div className="eyebrow">SESSION LOG</div><h2>Recent sessions</h2></div><span className="count-pill">{sessions.length} total</span></div>
+        {sessions.length===0?<div className="empty-state"><History size={22}/><span>No sessions recorded yet</span></div>:<SessionList sessions={sessions} onDelete={id=>setSessions(old=>old.filter(item=>item.id!==id))}/>}
       </section>}
     </main>
 
     <nav className="mobile-nav" aria-label="Main navigation">
-      <button className={tab === 'overview' ? 'mobile-nav-item active' : 'mobile-nav-item'} onClick={() => navigate('overview')}><Clock3 size={19}/><span>Clock</span></button>
-      <button className={tab === 'focus' ? 'mobile-nav-item active' : 'mobile-nav-item'} onClick={() => navigate('focus')}><Timer size={19}/><span>Timer</span></button>
-      <button className={tab === 'history' ? 'mobile-nav-item active' : 'mobile-nav-item'} onClick={() => navigate('history')}><History size={19}/><span>Sessions</span></button>
+      <button className={tab==='overview'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('overview')}><Clock3 size={19}/><span>Clock</span></button>
+      <button className={tab==='focus'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('focus')}><Timer size={19}/><span>Timer</span></button>
+      <button className={tab==='schedule'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('schedule')}><CalendarDays size={19}/><span>Schedule</span></button>
+      <button className={tab==='insights'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('insights')}><BarChart3 size={19}/><span>Insights</span></button>
     </nav>
 
-    {showSettings && <div className="modal-backdrop" onMouseDown={event => { if (event.target === event.currentTarget) setShowSettings(false); }}>
-      <div className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-        <div className="modal-head"><h2 id="settings-title">Clock preferences</h2><button className="icon-btn" onClick={() => setShowSettings(false)} aria-label="Close settings"><X size={19}/></button></div>
-        <label className="field-label" htmlFor="default-duration">Default focus duration</label>
-        <select id="default-duration" value={minutes} disabled={anyClockRunning} onChange={event => { const value = Number(event.target.value); setPreset(value); }}>
-          <option value="15">15 minutes</option><option value="25">25 minutes</option><option value="45">45 minutes</option><option value="60">60 minutes</option>
-        </select>
-        <div className="settings-info"><CircleHelp size={16}/> Clock follows this device's local time zone. Countdown timers use an absolute end time, so they remain accurate when the app is backgrounded.</div>
-        <button className="primary full" onClick={() => setShowSettings(false)}>Done</button>
+    {showSettings&&<div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setShowSettings(false);}}>
+      <div className="settings-modal settings-wide" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div className="modal-head"><h2 id="settings-title">Clock preferences</h2><button className="icon-btn" onClick={()=>setShowSettings(false)} aria-label="Close settings"><X size={19}/></button></div>
+        <div className="settings-grid">
+          <label className="setting-check"><input type="checkbox" checked={prefs.hour12} onChange={event=>updatePreference('hour12',event.target.checked)}/> 12-hour clock</label>
+          <label className="setting-check"><input type="checkbox" checked={prefs.showSeconds} onChange={event=>updatePreference('showSeconds',event.target.checked)}/> Show seconds</label>
+          <label className="setting-check"><input type="checkbox" checked={prefs.sound} onChange={event=>updatePreference('sound',event.target.checked)}/> Completion sound</label>
+          <label className="setting-check"><input type="checkbox" checked={prefs.vibration} onChange={event=>updatePreference('vibration',event.target.checked)}/> Vibration on Android</label>
+          <label className="setting-check"><input type="checkbox" checked={prefs.keepAwake} onChange={event=>updatePreference('keepAwake',event.target.checked)}/> Keep screen awake while timing</label>
+          <label className="setting-check"><input type="checkbox" checked={prefs.notifications} onChange={event=>void toggleNotifications(event.target.checked)}/> Background notifications</label>
+        </div>
+        <div className="settings-info"><CircleHelp size={16}/> Android can schedule timer and study-block alerts while Target is in the background. Web/PWA alerts depend on browser support and may not fire after the app is closed. Timers use absolute deadlines and recover after app restarts.</div>
+        <div className="subject-manager"><div className="panel-title">YOUR SUBJECTS <Plus size={15}/></div><div className="subject-chips">{subjects.map(item=><span className="subject-chip" key={item}>{item}{!DEFAULT_SUBJECTS.includes(item)&&<button aria-label={'Remove '+item} onClick={()=>setSubjects(old=>old.filter(s=>s!==item))}><X size={12}/></button>}</span>)}</div><div className="custom-duration-row"><input aria-label="New subject" value={newSubject} maxLength={32} onChange={event=>setNewSubject(event.target.value)} placeholder="Add a subject"/><button className="apply-duration" onClick={addSubject}>Add</button></div></div>
+        <div className="data-controls"><button className="secondary" onClick={exportData}><Download size={15}/> Export backup</button><button className="secondary" onClick={()=>restoreInputRef.current?.click()}>Restore backup</button><input ref={restoreInputRef} type="file" accept="application/json,.json" hidden onChange={event=>restoreData(event.target.files?.[0])}/></div>
+        <button className="primary full" onClick={()=>setShowSettings(false)}>Done</button>
       </div>
     </div>}
   </div>;
 }
 
-function SessionList({ sessions }: { sessions: Session[] }) {
-  return <div className="session-list">
-    {sessions.map(item => <div className="session-item" key={item.id}>
-      <span className={item.kind === 'focus' ? 'session-icon lime' : 'session-icon violet'}>
-        {item.kind === 'focus' ? <Timer size={17}/> : <AlarmClock size={17}/>}
-      </span>
-      <div className="session-main">
-        <b>{item.subject} · {item.kind === 'focus' ? 'Focus' : 'Stopwatch'}</b>
-        <small>{new Date(item.startedAt).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{item.task ? ' · ' + item.task : ''}{item.questions ? ' · ' + item.questions + ' questions' : ''}</small>
-      </div>
-      <strong>{formatDuration(item.durationMs)}</strong>
-    </div>)}
-  </div>;
+function SessionList({ sessions, onDelete }: { sessions: Session[]; onDelete: (id: string) => void }) {
+  return <div className="session-list">{sessions.map(item=><div className="session-item" key={item.id}>
+    <span className={item.kind==='focus'?'session-icon lime':'session-icon violet'}>{item.kind==='focus'?<Timer size={17}/>:item.kind==='flowtime'?<Zap size={17}/>:<AlarmClock size={17}/>}</span>
+    <div className="session-main"><b>{item.subject} · {item.kind==='focus'?'Focus':item.kind==='flowtime'?'Flowtime':'Stopwatch'}</b><small>{new Date(item.startedAt).toLocaleString(undefined,{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})}{item.task?' · '+item.task:''}{item.questions?' · '+item.questions+' questions':''}</small></div>
+    <strong>{formatDuration(item.durationMs)}</strong><button className="session-delete" aria-label={'Delete session '+item.subject} onClick={()=>onDelete(item.id)}><Trash2 size={15}/></button>
+  </div>)}</div>;
 }
