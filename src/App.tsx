@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import {
-  AlarmClock, ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Check, BookOpen, BrainCircuit, House,
+  AlarmClock, ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Check, BookOpen, BrainCircuit, House, StickyNote, Pin, ChevronLeft, ChevronRight,
   ChevronDown, CircleHelp, Clock3, Download, Expand, Flame, History,
   Pause, Play, Plus, RotateCcw, Settings2, Target as TargetIcon, Timer,
   Trash2, X, Zap, BarChart3, Bell, SkipForward, Coffee
@@ -21,6 +21,7 @@ type Session = {
 };
 type Tab = 'home' | 'clock' | 'planner' | 'syllabus' | 'practice';
 type ClockMode = 'timer' | 'intervals' | 'stopwatch' | 'flowtime';
+type PlannerNote = { id: string; title: string; body: string; kind: 'task' | 'goal' | 'note'; color: 'butter' | 'sage' | 'lavender' | 'peach'; date: string | null; reminderAt: number | null; pinned: boolean; done: boolean; createdAt: number; };
 type ScheduleBlock = {
   id: string; title: string; subject: string; startsAt: number;
   durationMinutes: number; reminder: boolean; done: boolean; skipped: boolean;
@@ -89,6 +90,18 @@ export default function App() {
   const [sessions, setSessions] = useState<Session[]>(() => read('target.sessions.v1', []));
   const [subjects, setSubjects] = useState<string[]>(() => read('target.subjects.v2', DEFAULT_SUBJECTS));
   const [schedule, setSchedule] = useState<ScheduleBlock[]>(() => read('target.schedule.v2', []));
+  const [plannerNotes, setPlannerNotes] = useState<PlannerNote[]>(() => read('target.planner-notes.v1', []));
+  const [selectedPlannerDate, setSelectedPlannerDate] = useState(() => asDateInput(Date.now()));
+  const [plannerMonth, setPlannerMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const [plannerView, setPlannerView] = useState<'month' | 'week'>('month');
+  const [noteTitle, setNoteTitle] = useState('');
+  const [noteBody, setNoteBody] = useState('');
+  const [noteKind, setNoteKind] = useState<PlannerNote['kind']>('task');
+  const [noteColor, setNoteColor] = useState<PlannerNote['color']>('butter');
+  const [noteDate, setNoteDate] = useState(asDateInput(Date.now()));
+  const [noteHasReminder, setNoteHasReminder] = useState(false);
+  const [noteReminderTime, setNoteReminderTime] = useState(asTimeInput(Date.now() + 60 * 60_000));
+  const [boardFilter, setBoardFilter] = useState<'all' | 'selected'>('all');
   const [prefs, setPrefs] = useState<Preferences>(() => ({ ...DEFAULT_PREFS, ...read('target.preferences.v2', {}) }));
   const [showSettings, setShowSettings] = useState(false);
   const [newSubject, setNewSubject] = useState('');
@@ -120,9 +133,9 @@ export default function App() {
     save('target.session-started.v2', sessionStartedAt); save('target.break-started.v2', breakStartedAt);
     save('target.break-logs.v2', breakLogs); save('target.stopwatch.v2', stopwatch);
     save('target.sessions.v1', sessions); save('target.subjects.v2', subjects);
-    save('target.schedule.v2', schedule); save('target.preferences.v2', prefs);
+    save('target.schedule.v2', schedule); save('target.planner-notes.v1', plannerNotes); save('target.preferences.v2', prefs);
   }, [focus, mode, phase, minutes, completedRounds, shortBreakMinutes, longBreakMinutes,
-    longBreakEvery, subject, task, questions, sessionStartedAt, breakStartedAt, breakLogs, stopwatch, sessions, subjects, schedule, prefs]);
+    longBreakEvery, subject, task, questions, sessionStartedAt, breakStartedAt, breakLogs, stopwatch, sessions, subjects, schedule, plannerNotes, prefs]);
 
   const navigate = useCallback((next: Tab) => {
     if (next === tab) return;
