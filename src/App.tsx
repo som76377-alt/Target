@@ -501,9 +501,10 @@ export default function App() {
     .reduce((sum, item) => sum + item.durationMinutes * 60_000, 0);
   const averageMs = insightSessions.length ? insightTotal / insightSessions.length : 0;
   const activeDays = new Set(insightSessions.map(item => asDateInput(item.startedAt))).size;
+  const elapsedDays = insightRange === 'month' ? new Date(now).getDate() : dayCount;
   const breakTotal = breakLogs.filter(item => item.startedAt >= periodStart && item.startedAt < periodEnd)
     .reduce((sum, item) => sum + item.durationMs, 0);
-  const periodLabel = insightRange === 'today' ? 'previous day' : insightRange === 'week' ? 'previous 7 days' : 'previous month';
+  const periodLabel = insightRange === 'today' ? 'previous day' : insightRange === 'week' ? 'previous 7 days' : 'same days last month';
   const comparison = (current: number, previous: number, suffix = '') => previous === 0
     ? (current > 0 ? 'New activity' : 'No change') : (current >= previous ? '+' : '') +
       (Math.round((current - previous) / previous * 100)) + '%' + suffix + ' vs ' + periodLabel;
@@ -647,9 +648,9 @@ export default function App() {
           <div className="stat-card"><div className="stat-head"><span>QUESTIONS</span><Check size={16}/></div><strong>{insightQuestions.toLocaleString()}</strong><small>{comparison(insightQuestions,previousQuestions)}</small></div>
         </div>
         <div className="stats-grid insights-stats secondary-stats">
-          <div className="stat-card"><div className="stat-head"><span>DAILY AVERAGE</span><BarChart3 size={16}/></div><strong>{formatDuration(activeDays ? insightTotal / (insightRange==='today'?1:insightRange==='week'?7:dayCount) : 0)}</strong><small>Across calendar days</small></div>
+          <div className="stat-card"><div className="stat-head"><span>DAILY AVERAGE</span><BarChart3 size={16}/></div><strong>{formatDuration(activeDays ? insightTotal / elapsedDays : 0)}</strong><small>Across calendar days</small></div>
           <div className="stat-card"><div className="stat-head"><span>AVG. SESSION</span><Clock3 size={16}/></div><strong>{formatDuration(averageMs)}</strong><small>Per saved session</small></div>
-          <div className="stat-card"><div className="stat-head"><span>ACTIVE DAYS</span><CalendarDays size={16}/></div><strong>{activeDays}/{dayCount}</strong><small>{insightRange==='month'?'Days this month':'Days in range'}</small></div>
+          <div className="stat-card"><div className="stat-head"><span>ACTIVE DAYS</span><CalendarDays size={16}/></div><strong>{activeDays}/{elapsedDays}</strong><small>{insightRange==='month'?'Elapsed days this month':'Days in range'}</small></div>
         </div>
         <div className="insights-grid">
           <div className="panel trend-panel"><div className="panel-title"><span>DAILY FOCUS TREND</span><BarChart3 size={16}/></div><div className="chart-subtitle">Hours studied each day · tap a bar to inspect the date</div>
