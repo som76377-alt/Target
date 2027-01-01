@@ -447,8 +447,9 @@ export default function App() {
     name, duration: insightSessions.filter(item => item.subject === name).reduce((sum, item) => sum + item.durationMs, 0)
   })).filter(item => item.duration > 0).sort((a, b) => b.duration - a.duration);
   const maxSubjectDuration = Math.max(1, ...subjectTotals.map(item => item.duration));
-  const dayBars = Array.from({ length: insightRange === 'today' ? 1 : insightRange === 'week' ? 7 : 30 }, (_, index, array) => {
-    const day = new Date(now); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - (array.length - 1 - index));
+  const barCount = insightRange === 'today' ? 1 : insightRange === 'week' ? 7 : 30;
+  const dayBars = Array.from({ length: barCount }, (_, index) => {
+    const day = new Date(now); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - (barCount - 1 - index));
     const start = day.getTime(), end = start + 86400_000;
     return { label: insightRange === 'month' ? String(day.getDate()) : day.toLocaleDateString(undefined, { weekday: 'short' }),
       duration: insightSessions.filter(item => item.startedAt >= start && item.startedAt < end).reduce((sum, item) => sum + item.durationMs, 0) };
