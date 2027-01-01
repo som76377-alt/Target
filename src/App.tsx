@@ -134,7 +134,7 @@ export default function App() {
     if (historyDepth.current > 0) { window.history.back(); return; }
     if (tab !== 'home') {
       setTab('home');
-      window.history.replaceState({ targetTab: 'home' }, '', window.location.pathname + window.location.search + '#overview');
+      window.history.replaceState({ targetTab: 'home' }, '', window.location.pathname + window.location.search + '#home');
       return;
     }
     if (Capacitor.isNativePlatform()) void NativeApp.exitApp();
@@ -143,7 +143,7 @@ export default function App() {
   useEffect(() => {
     const initial = window.location.hash.slice(1);
     if (isTab(initial)) setTab(initial);
-    window.history.replaceState({ targetTab: isTab(initial) ? initial : 'overview' }, '',
+    window.history.replaceState({ targetTab: isTab(initial) ? initial : 'home' }, '',
       window.location.pathname + window.location.search + '#' + (isTab(initial) ? initial : 'home'));
     const onPopState = (event: PopStateEvent) => {
       historyDepth.current = Math.max(0, historyDepth.current - 1);
@@ -393,7 +393,7 @@ export default function App() {
   function startBlock(item: ScheduleBlock) {
     setSubject(item.subject); setTask(item.title); setPreset(Math.min(180, item.durationMinutes));
     setMode('timer'); setTab('focus');
-    window.history.pushState({ targetTab: 'focus' }, '', window.location.pathname + window.location.search + '#focus');
+    window.history.pushState({ targetTab: 'clock' }, '', window.location.pathname + window.location.search + '#clock');
     historyDepth.current += 1;
   }
   function postponeBlock(item: ScheduleBlock, minutesLater: number) {
@@ -640,7 +640,7 @@ export default function App() {
       </section>}
 
       {tab === 'home' && <section className="page insights-page home-insights">
-        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">YOUR PROGRESS, ALL IN ONE PLACE</div><h2>Study insights</h2></div></div><button className="secondary" onClick={exportData}><Download size={15}/> Export data</button></div>
+        <div className="welcome-row"><div><div className="eyebrow">YOUR PROGRESS, ALL IN ONE PLACE</div><h2>Study insights</h2></div><button className="secondary" onClick={exportData}><Download size={15}/> Export data</button></div>
         <div className="range-switch"><button className={insightRange==='today'?'selected':''} onClick={()=>setInsightRange('today')}>Today</button><button className={insightRange==='week'?'selected':''} onClick={()=>setInsightRange('week')}>7 days</button><button className={insightRange==='month'?'selected':''} onClick={()=>setInsightRange('month')}>This month</button></div>
         <div className="insight-summary"><div><span className="eyebrow">{insightRange==='today'?'TODAY':insightRange==='week'?'LAST 7 DAYS':monthStartDate.toLocaleDateString(undefined,{month:'long',year:'numeric'}).toUpperCase()}</span><strong>{formatDuration(insightTotal)}</strong><small>Recorded focus time · {activeDays} study days</small></div><div className="summary-change"><span>{comparison(insightTotal,previousTotal)}</span><small>Compared with {periodLabel}</small></div></div>
         <div className="stats-grid insights-stats">
@@ -687,7 +687,9 @@ export default function App() {
         <button className={tab==='syllabus'?'mobile-nav-item active':'mobile-nav-item'} aria-current={tab==='syllabus'?'page':undefined} onClick={()=>navigate('syllabus')}><BookOpen size={20}/><span>Syllabus</span></button>
         <button className={tab==='practice'?'mobile-nav-item active':'mobile-nav-item'} aria-current={tab==='practice'?'page':undefined} onClick={()=>navigate('practice')}><BrainCircuit size={20}/><span>Practice</span></button>
       </div>
-    </nav>    {showSettings&&<div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setShowSettings(false);}}>
+    </nav>      {tab === 'syllabus' && <section className="page"><div className="welcome-row"><div><div className="eyebrow">YOUR LEARNING ROADMAP</div><h1>Syllabus</h1></div><span className="count-pill">{subjects.length} subjects</span></div><div className="panel"><div className="panel-title"><span>SUBJECT OVERVIEW</span><BookOpen size={17}/></div><p className="chart-subtitle">Recorded study time by subject. Schedule topics in Planner and track sessions with Clock.</p>{subjects.map(name=>{const items=sessions.filter(item=>item.subject===name);const total=items.reduce((sum,item)=>sum+item.durationMs,0);return <div className="syllabus-subject" key={name}><div><b>{name}</b><span>{items.length} sessions · {formatDuration(total)}</span></div><div className="subject-track"><span style={{width:(total/Math.max(1,totalStudy)*100)+'%'}}/></div></div>;})}</div><div className="panel"><div className="panel-title"><span>PLAN A SYLLABUS BLOCK</span><CalendarDays size={17}/></div><p className="chart-subtitle">Add a topic to your Planner to give it a date, duration and reminder.</p><button className="primary" onClick={()=>navigate('planner')}>Open Planner <ArrowRight size={15}/></button></div></section>}
+      {tab === 'practice' && <section className="page"><div className="welcome-row"><div><div className="eyebrow">QUESTION PRACTICE LOG</div><h1>Practice</h1></div><span className="count-pill">{sessions.reduce((sum,item)=>sum+item.questions,0)} questions logged</span></div><div className="stats-grid"><div className="stat-card"><div className="stat-head"><span>QUESTIONS SOLVED</span><Check size={16}/></div><strong>{sessions.reduce((sum,item)=>sum+item.questions,0)}</strong><small>Across saved sessions</small></div><div className="stat-card"><div className="stat-head"><span>FOCUS SESSIONS</span><Timer size={16}/></div><strong>{sessions.length}</strong><small>Saved study sessions</small></div><div className="stat-card"><div className="stat-head"><span>SUBJECTS</span><BookOpen size={16}/></div><strong>{new Set(sessions.map(item=>item.subject)).size}</strong><small>With recorded activity</small></div></div><div className="panel"><div className="panel-title"><span>PRACTICE HISTORY</span><BrainCircuit size={17}/></div>{sessions.filter(item=>item.questions>0).length===0?<div className="empty-inline">Start a clock session and log questions as you practise. Saved sessions will appear here.</div>:<SessionList sessions={sessions.filter(item=>item.questions>0)} onDelete={id=>setSessions(old=>old.filter(item=>item.id!==id))}/>}</div><button className="primary" onClick={()=>navigate('clock')}><Play size={15} fill="currentColor"/> Start a practice session</button></section>}
+    {showSettings&&<div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setShowSettings(false);}}>
       <div className="settings-modal settings-wide" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div className="modal-head"><h2 id="settings-title">Clock preferences</h2><button className="icon-btn" onClick={()=>setShowSettings(false)} aria-label="Close settings"><X size={19}/></button></div>
         <div className="settings-grid">
