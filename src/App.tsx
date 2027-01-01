@@ -610,7 +610,7 @@ export default function App() {
                 <div className="custom-duration"><label className="field-label" htmlFor="custom-minutes">Custom minutes (1–180)</label><div className="custom-duration-row"><input id="custom-minutes" type="number" min="1" max="180" value={customMinutes} disabled={anyClockRunning||focus.status==='paused'} onChange={event=>setCustomMinutes(event.target.value)}/><button className="apply-duration" disabled={anyClockRunning||focus.status==='paused'} onClick={applyCustomDuration}>Apply</button></div></div>
               </>}
             </div>}
-            <div className="panel quick-panel"><button className="quick-row" onClick={()=>navigate('planner')}><CalendarDays size={17}/> Today's planner <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>navigate('home')><BarChart3 size={17}/> Study insights <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>setShowSettings(true)}><Settings2 size={17}/> Clock preferences <ArrowRight size={15}/></button></div>
+            <div className="panel quick-panel"><button className="quick-row" onClick={()=>navigate('planner')}><CalendarDays size={17}/> Today's planner <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>navigate('home')}><BarChart3 size={17}/> Study insights <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>setShowSettings(true)}><Settings2 size={17}/> Clock preferences <ArrowRight size={15}/></button></div>
           </div>
         </div>
       </section>}
