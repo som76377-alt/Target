@@ -261,11 +261,13 @@ export default function App() {
   const phaseTitle = mode === 'intervals'
     ? phase === 'focus' ? 'FOCUS BLOCK' : phase === 'shortBreak' ? 'SHORT BREAK' : 'LONG BREAK'
     : 'COUNTDOWN';
-  const phaseAction = mode === 'intervals' && phase === 'shortBreak'
-    ? 'Start break'
-    : mode === 'intervals' && phase === 'longBreak'
-      ? 'Start long break'
-      : focus.status === 'paused' ? 'Resume' : 'Start focus';
+  const phaseAction = focus.status === 'paused'
+    ? 'Resume'
+    : mode === 'intervals' && phase === 'shortBreak'
+      ? 'Start break'
+      : mode === 'intervals' && phase === 'longBreak'
+        ? 'Start long break'
+        : 'Start focus';
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -436,8 +438,16 @@ export default function App() {
                 </div>
                 <div className="duration-fields">
                   <label><span>Focus minutes</span><input type="number" min="1" max="180" value={customMinutes} disabled={timerRunning} onChange={event => setCustomMinutes(event.target.value)}/></label>
-                  <label><span>Short break</span><input type="number" min="1" max="30" value={shortBreakMinutes} disabled={timerRunning} onChange={event => setShortBreakMinutes(Math.min(30, Math.max(1, Number(event.target.value) || 1)))}/></label>
-                  <label><span>Long break</span><input type="number" min="1" max="60" value={longBreakMinutes} disabled={timerRunning} onChange={event => setLongBreakMinutes(Math.min(60, Math.max(1, Number(event.target.value) || 1)))}/></label>
+                  <label><span>Short break</span><input type="number" min="1" max="30" value={shortBreakMinutes} disabled={timerRunning} onChange={event => {
+                    const value = Math.min(30, Math.max(1, Number(event.target.value) || 1));
+                    setShortBreakMinutes(value);
+                    if (phase === 'shortBreak' && focus.status !== 'running') setFocus(resetFocus(value * 60_000));
+                  }}/></label>
+                  <label><span>Long break</span><input type="number" min="1" max="60" value={longBreakMinutes} disabled={timerRunning} onChange={event => {
+                    const value = Math.min(60, Math.max(1, Number(event.target.value) || 1));
+                    setLongBreakMinutes(value);
+                    if (phase === 'longBreak' && focus.status !== 'running') setFocus(resetFocus(value * 60_000));
+                  }}/></label>
                 </div>
                 <button className="apply-duration" disabled={timerRunning} onClick={() => applyCustomDuration()}>Apply focus duration</button>
                 <p className="interval-note">A long break is offered after every 4 completed focus blocks. The next block only starts when you choose it.</p>
@@ -489,7 +499,7 @@ export default function App() {
       <div className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div className="modal-head"><h2 id="settings-title">Clock preferences</h2><button className="icon-btn" onClick={() => setShowSettings(false)} aria-label="Close settings"><X size={19}/></button></div>
         <label className="field-label" htmlFor="default-duration">Default focus duration</label>
-        <select id="default-duration" value={minutes} onChange={event => { const value = Number(event.target.value); setPreset(value); }}>
+        <select id="default-duration" value={minutes} disabled={anyClockRunning} onChange={event => { const value = Number(event.target.value); setPreset(value); }}>
           <option value="15">15 minutes</option><option value="25">25 minutes</option><option value="45">45 minutes</option><option value="60">60 minutes</option>
         </select>
         <div className="settings-info"><CircleHelp size={16}/> Clock follows this device's local time zone. Countdown timers use an absolute end time, so they remain accurate when the app is backgrounded.</div>
