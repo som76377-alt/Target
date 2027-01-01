@@ -460,7 +460,8 @@ export default function App() {
     : mode === 'intervals' && phase !== 'focus' ? 'Start break' : 'Start focus';
   const period = getStudyPeriod(now, insightRange);
   const { start: periodStart, end: periodEnd, previousStart, previousEnd, dayCount } = period;
-  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);\n  const todayStartMs = todayStart.getTime();
+  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
+  const todayStartMs = todayStart.getTime();
   const monthStartDate = new Date(now); monthStartDate.setDate(1); monthStartDate.setHours(0, 0, 0, 0);
   const insightSessions = sessions.filter(item => item.startedAt >= periodStart && item.startedAt < periodEnd);
   const previousSessions = sessions.filter(item => item.startedAt >= previousStart && item.startedAt < previousEnd);
