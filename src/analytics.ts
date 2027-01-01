@@ -11,10 +11,15 @@ export function getStudyPeriod(now: number, range: AnalyticsRange) {
   today.setHours(0, 0, 0, 0);
   const todayStart = today.getTime();
   const monthStart = new Date(today.getFullYear(), today.getMonth(), 1).getTime();
-  const start = range === 'today' ? todayStart : range === 'week' ? todayStart - 6 * 86400_000 : monthStart;
-  const end = todayStart + 86400_000;
-  const previousStart = range === 'today' ? start - 86400_000
-    : range === 'week' ? start - 7 * 86400_000
+  const offsetDays = (timestamp: number, days: number) => {
+    const date = new Date(timestamp);
+    date.setDate(date.getDate() + days);
+    return date.getTime();
+  };
+  const start = range === 'today' ? todayStart : range === 'week' ? offsetDays(todayStart, -6) : monthStart;
+  const end = offsetDays(todayStart, 1);
+  const previousStart = range === 'today' ? offsetDays(start, -1)
+    : range === 'week' ? offsetDays(start, -7)
       : new Date(today.getFullYear(), today.getMonth() - 1, 1).getTime();
   return {
     start, end, previousStart, previousEnd: start,
@@ -57,7 +62,9 @@ export function getStudyStreaks(sessions: StudyRecord[], now: number) {
   days.forEach(key => {
     const [year, month, day] = key.split('-').map(Number);
     const timestamp = new Date(year, month - 1, day).getTime();
-    run = previous && timestamp - previous === 86400_000 ? run + 1 : 1;
+    const priorDate = new Date(previous);
+    priorDate.setDate(priorDate.getDate() + 1);
+    run = previous && localDayKey(priorDate.getTime()) === key ? run + 1 : 1;
     best = Math.max(best, run);
     previous = timestamp;
   });
