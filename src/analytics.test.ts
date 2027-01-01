@@ -22,6 +22,14 @@ describe('study analytics date ranges', () => {
     expect(period.dayCount).toBe(7);
   });
 
+  it('compares month-to-date with the same number of days last month', () => {
+    const period = getStudyPeriod(local(2027, 1, 15), 'month');
+    expect(period.previousStart).toBe(local(2026, 12, 1, 0));
+    expect(period.previousEnd).toBe(local(2026, 12, 16, 0));
+    const monthEnd = getStudyPeriod(local(2027, 3, 31), 'month');
+    expect(monthEnd.previousEnd).toBe(local(2027, 3, 1, 0));
+  });
+
   it('returns every date of the current month, including leap days', () => {
     const days = getMonthActivity(local(2028, 2, 10), [
       { startedAt: local(2028, 2, 29), durationMs: 90_000 },
