@@ -61,7 +61,8 @@ export default function App() {
   function resetStopwatch() { setStopwatch({ running: false, elapsed: 0, startedAt: 0 }); }
   function saveStopwatch() {
     if (watchElapsed < 1000) return;
-    setSessions(old => [{ id: crypto.randomUUID(), startedAt: Date.now() - watchElapsed, durationMs: watchElapsed, subject, questions, kind: 'stopwatch' }, ...old].slice(0, 100));
+    const finished: Session = { id: crypto.randomUUID(), startedAt: Date.now() - watchElapsed, durationMs: watchElapsed, subject, questions, kind: 'stopwatch' };
+    setSessions(old => [finished, ...old].slice(0, 100));
     resetStopwatch(); setQuestions(0);
   }
 
