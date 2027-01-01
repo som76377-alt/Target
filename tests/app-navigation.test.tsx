@@ -4,7 +4,7 @@ import App from '../src/App';
 
 beforeEach(() => {
   localStorage.clear();
-  window.history.replaceState({ targetTab: 'overview' }, '', '/');
+  window.history.replaceState({ targetTab: 'home' }, '', '/');
 });
 
 afterEach(() => {
@@ -19,7 +19,7 @@ describe('clock navigation', () => {
     expect(screen.getByRole('heading', { name: 'Study timer' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(await screen.findByRole('heading', { name: 'Clock' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Home' })).toBeInTheDocument();
   });
 
   it('follows browser back navigation between clock sections', async () => {
@@ -30,7 +30,7 @@ describe('clock navigation', () => {
 
     await act(async () => {
       window.dispatchEvent(new PopStateEvent('popstate', {
-        state: { targetTab: 'overview' }
+        state: { targetTab: 'home' }
       }));
     });
     expect(screen.getByRole('heading', { name: 'Clock' })).toBeInTheDocument();
@@ -56,7 +56,7 @@ describe('study schedule and insights', () => {
   it('creates an offline study block and keeps insights on home', () => {
     render(<App />);
     fireEvent.click(screen.getAllByRole('button', { name: 'Planner' })[0]);
-    expect(screen.getByRole('heading', { name: 'Schedule' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Planner' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('What will you study?'), {
       target: { value: 'Electrostatics practice' }
@@ -64,8 +64,8 @@ describe('study schedule and insights', () => {
     fireEvent.click(screen.getByRole('button', { name: /add to schedule/i }));
     expect(screen.getByText('Electrostatics practice')).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Study insights' })[0]);
-    expect(screen.getByRole('heading', { name: 'Insights' })).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Home' })[0]);
+    expect(screen.getByRole('heading', { name: 'Study insights' })).toBeInTheDocument();
     expect(screen.getByText('DAILY FOCUS TREND')).toBeInTheDocument();
     expect(screen.getByText('MONTHLY STUDY ACTIVITY')).toBeInTheDocument();
     expect(screen.getByText('SUBJECT DISTRIBUTION')).toBeInTheDocument();
