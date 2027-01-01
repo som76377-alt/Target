@@ -9,6 +9,7 @@ import {
   Pause, Play, Plus, RotateCcw, Settings2, Target as TargetIcon, Timer,
   Trash2, X, Zap, BarChart3, Bell, SkipForward, Coffee
 } from 'lucide-react';
+import { getMonthActivity, getStudyPeriod, getStudyStreaks } from './analytics';
 import {
   advanceInterval, formatDuration, pauseFocus, remainingAt, resetFocus, startFocus,
   type FocusState, type IntervalPhase
