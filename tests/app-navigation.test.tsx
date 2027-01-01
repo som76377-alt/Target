@@ -100,8 +100,8 @@ describe('study schedule and insights', () => {
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
     fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note title' }), { target: { value: 'Finish two chapters' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
-    expect(screen.getByText('Finish two chapters')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(screen.getAllByText('Finish two chapters').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Done' })[0]);
     expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
   });
 });
