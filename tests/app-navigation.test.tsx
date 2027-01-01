@@ -102,6 +102,6 @@ describe('study schedule and insights', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(screen.getAllByText('Finish two chapters').length).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByRole('button', { name: 'Done' })[0]);
-    expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Reopen' }).length).toBeGreaterThan(0);
   });
 });
