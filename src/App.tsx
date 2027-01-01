@@ -191,6 +191,22 @@ export default function App() {
   const totalStudy = useMemo(() => sessions.reduce((sum, item) => sum + item.durationMs, 0), [sessions]);
   const todaySessions = useMemo(() => sessions.filter(item => asDateInput(item.startedAt) === asDateInput(now)), [sessions, now]);
   const todayStudy = todaySessions.reduce((sum, item) => sum + item.durationMs, 0);
+  const plannerMonthDays = useMemo(() => {
+    const first = new Date(plannerMonth.getFullYear(), plannerMonth.getMonth(), 1);
+    const offset = (first.getDay() + 6) % 7;
+    const start = new Date(first); start.setDate(first.getDate() - offset);
+    return Array.from({length:42}, (_,i) => { const d = new Date(start); d.setDate(start.getDate()+i); return d; });
+  }, [plannerMonth]);
+  const plannerWeekDays = useMemo(() => {
+    const d = new Date(selectedPlannerDate + 'T12:00:00');
+    const offset = (d.getDay()+6)%7; d.setDate(d.getDate()-offset);
+    return Array.from({length:7},(_,i)=>{const day=new Date(d);day.setDate(d.getDate()+i);return day;});
+  }, [selectedPlannerDate]);
+  const selectedNotes = plannerNotes.filter(note => note.date === selectedPlannerDate);
+  const visibleNotes = plannerNotes.filter(note => boardFilter === 'all' || note.date === selectedPlannerDate)
+    .sort((a,b)=>Number(b.pinned)-Number(a.pinned) || b.createdAt-a.createdAt);
+  const plannerDateItems = schedule.filter(item => asDateInput(item.startsAt) === selectedPlannerDate)
+    .sort((a,b)=>a.startsAt-b.startsAt);
   const nextBlock = useMemo(() => schedule.filter(item => !item.done && !item.skipped && item.startsAt >= now - item.durationMinutes * 60_000)
     .sort((a, b) => a.startsAt - b.startsAt)[0], [schedule, now]);
 
@@ -381,6 +397,32 @@ export default function App() {
     const name = newSubject.trim().slice(0, 32);
     if (!name || subjects.some(item => item.toLowerCase() === name.toLowerCase())) return;
     setSubjects(old => [...old, name]); setSubject(name); setBlockSubject(name); setNewSubject('');
+  }
+  function addPlannerNote() {
+    const title = noteTitle.trim().slice(0,100);
+    if (!title) return;
+    const reminderAt = noteHasReminder ? new Date(noteDate + 'T' + noteReminderTime).getTime() : null;
+    const note: PlannerNote = {
+      id: sessionId(), title, body: noteBody.trim().slice(0,1000), kind: noteKind,
+      color: noteColor, date: noteDate || null, reminderAt: Number.isFinite(reminderAt) ? reminderAt : null,
+      pinned: false, done: false, createdAt: Date.now()
+    };
+    setPlannerNotes(old => [note,...old]);
+    if (note.reminderAt && note.reminderAt > Date.now() && prefs.notifications && Capacitor.isNativePlatform()) {
+      void LocalNotifications.schedule({notifications:[{id:Math.floor(Math.random()*1_000_000_000)+1000,
+        title:note.kind==='goal'?'Goal reminder':note.kind==='task'?'Task reminder':'Planner note',
+        body:note.title,schedule:{at:new Date(note.reminderAt),allowWhileIdle:true}}]}).catch(()=>undefined);
+    }
+    setNoteTitle(''); setNoteBody(''); setNoteHasReminder(false);
+  }
+  function movePlannerNote(note: PlannerNote, date: string | null) {
+    setPlannerNotes(old=>old.map(item=>item.id===note.id?{...item,date}:item));
+  }
+  function deletePlannerNote(note: PlannerNote) {
+    setPlannerNotes(old=>old.filter(item=>item.id!==note.id));
+  }
+  function changePlannerMonth(delta: number) {
+    setPlannerMonth(old=>new Date(old.getFullYear(),old.getMonth()+delta,1));
   }
   function addScheduleBlock() {
     const startsAt = new Date(blockDate + 'T' + blockTime).getTime();
