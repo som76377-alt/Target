@@ -98,6 +98,7 @@ export default function App() {
   const [blockDuration, setBlockDuration] = useState('45');
   const [blockReminder, setBlockReminder] = useState(true);
   const [insightRange, setInsightRange] = useState<'today' | 'week' | 'month'>('week');
+  const [selectedHeatmapDate, setSelectedHeatmapDate] = useState<string | null>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const historyDepth = useRef(0);
   const backHandler = useRef<() => void>(() => undefined);
@@ -457,25 +458,84 @@ export default function App() {
     : mode === 'flowtime' ? 'FLOWTIME' : 'COUNTDOWN';
   const phaseAction = focus.status === 'paused' ? 'Resume'
     : mode === 'intervals' && phase !== 'focus' ? 'Start break' : 'Start focus';
-  const rangeStart = insightRange === 'today' ? new Date(now).setHours(0, 0, 0, 0)
-    : insightRange === 'week' ? now - 7 * 86400_000 : now - 30 * 86400_000;
-  const insightSessions = sessions.filter(item => item.startedAt >= rangeStart);
+  const dayStart = (timestamp: number) => { const date = new Date(timestamp); date.setHours(0, 0, 0, 0); return date.getTime(); };
+  const todayStart = dayStart(now);
+  const monthStartDate = new Date(now); monthStartDate.setDate(1); monthStartDate.setHours(0, 0, 0, 0);
+  const periodStart = insightRange === 'today' ? todayStart
+    : insightRange === 'week' ? todayStart - 6 * 86400_000 : monthStartDate.getTime();
+  const periodEnd = todayStart + 86400_000;
+  const previousStart = insightRange === 'today' ? periodStart - 86400_000
+    : insightRange === 'week' ? periodStart - 7 * 86400_000
+      : new Date(monthStartDate.getFullYear(), monthStartDate.getMonth() - 1, 1).getTime();
+  const previousEnd = periodStart;
+  const insightSessions = sessions.filter(item => item.startedAt >= periodStart && item.startedAt < periodEnd);
+  const previousSessions = sessions.filter(item => item.startedAt >= previousStart && item.startedAt < previousEnd);
   const insightTotal = insightSessions.reduce((sum, item) => sum + item.durationMs, 0);
-  const subjectTotals = subjects.map(name => ({
-    name, duration: insightSessions.filter(item => item.subject === name).reduce((sum, item) => sum + item.durationMs, 0)
-  })).filter(item => item.duration > 0).sort((a, b) => b.duration - a.duration);
+  const previousTotal = previousSessions.reduce((sum, item) => sum + item.durationMs, 0);
+  const insightQuestions = insightSessions.reduce((sum, item) => sum + item.questions, 0);
+  const previousQuestions = previousSessions.reduce((sum, item) => sum + item.questions, 0);
+  const subjectTotals = Array.from(new Set([...subjects, ...insightSessions.map(item => item.subject)]))
+    .map(name => ({ name, duration: insightSessions.filter(item => item.subject === name).reduce((sum, item) => sum + item.durationMs, 0) }))
+    .filter(item => item.duration > 0).sort((a, b) => b.duration - a.duration);
   const maxSubjectDuration = Math.max(1, ...subjectTotals.map(item => item.duration));
-  const barCount = insightRange === 'today' ? 1 : insightRange === 'week' ? 7 : 30;
-  const dayBars = Array.from({ length: barCount }, (_, index) => {
-    const day = new Date(now); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - (barCount - 1 - index));
+  const subjectColors = ['#c5f36b', '#a994f4', '#79c7ee', '#f0b66b', '#e58fa7', '#8ed4b7', '#d1b5ef'];
+  let donutCursor = 0;
+  const donutStops = subjectTotals.map((item, index) => {
+    const start = donutCursor; donutCursor += insightTotal ? item.duration / insightTotal * 100 : 0;
+    return subjectColors[index % subjectColors.length] + ' ' + start + '% ' + donutCursor + '%';
+  });
+  const subjectDonut = subjectTotals.length ? 'conic-gradient(' + donutStops.join(',') + ')' : 'conic-gradient(#343b30 0% 100%)';
+  const dayCount = insightRange === 'today' ? 1 : insightRange === 'week' ? 7
+    : new Date(monthStartDate.getFullYear(), monthStartDate.getMonth() + 1, 0).getDate();
+  const dayBars = Array.from({ length: dayCount }, (_, index) => {
+    const day = new Date(periodStart); day.setDate(day.getDate() + index);
     const start = day.getTime(), end = start + 86400_000;
-    return { label: insightRange === 'month' ? String(day.getDate()) : day.toLocaleDateString(undefined, { weekday: 'short' }),
+    return { key: asDateInput(start), label: insightRange === 'month' ? String(day.getDate()) : day.toLocaleDateString(undefined, { weekday: 'short' }),
       duration: insightSessions.filter(item => item.startedAt >= start && item.startedAt < end).reduce((sum, item) => sum + item.durationMs, 0) };
   });
   const maxDayDuration = Math.max(1, ...dayBars.map(item => item.duration));
-  const plannedMs = schedule.filter(item => !item.skipped && item.startsAt >= rangeStart && item.startsAt <= now).reduce((sum,item)=>sum+item.durationMinutes*60_000,0);
+  const monthDays = Array.from({ length: new Date(monthStartDate.getFullYear(), monthStartDate.getMonth() + 1, 0).getDate() }, (_, index) => {
+    const date = new Date(monthStartDate); date.setDate(index + 1);
+    const key = asDateInput(date.getTime());
+    const duration = sessions.filter(item => asDateInput(item.startedAt) === key).reduce((sum, item) => sum + item.durationMs, 0);
+    return { key, day: index + 1, duration };
+  });
+  const heatmapMax = Math.max(1, ...monthDays.map(item => item.duration));
+  const calendarCells: ({ key: string; day: number; duration: number; level: number } | null)[] = [
+    ...Array.from({ length: monthStartDate.getDay() }, () => null),
+    ...monthDays.map(item => ({ ...item, level: item.duration === 0 ? 0 : Math.min(4, Math.ceil(item.duration / heatmapMax * 4)) }))
+  ];
+  const selectedDayKey = selectedHeatmapDate && monthDays.some(item => item.key === selectedHeatmapDate)
+    ? selectedHeatmapDate : asDateInput(now);
+  const selectedDay = monthDays.find(item => item.key === selectedDayKey) ?? monthDays[monthDays.length - 1];
+  const selectedDaySessions = sessions.filter(item => asDateInput(item.startedAt) === selectedDayKey);
+  const plannedMs = schedule.filter(item => !item.skipped && item.startsAt >= periodStart && item.startsAt < periodEnd)
+    .reduce((sum, item) => sum + item.durationMinutes * 60_000, 0);
   const averageMs = insightSessions.length ? insightTotal / insightSessions.length : 0;
-  const breakTotal = breakLogs.filter(item => item.startedAt >= rangeStart).reduce((sum, item) => sum + item.durationMs, 0);
+  const activeDays = new Set(insightSessions.map(item => asDateInput(item.startedAt))).size;
+  const breakTotal = breakLogs.filter(item => item.startedAt >= periodStart && item.startedAt < periodEnd)
+    .reduce((sum, item) => sum + item.durationMs, 0);
+  const periodLabel = insightRange === 'today' ? 'previous day' : insightRange === 'week' ? 'previous 7 days' : 'previous month';
+  const comparison = (current: number, previous: number, suffix = '') => previous === 0
+    ? (current > 0 ? 'New activity' : 'No change') : (current >= previous ? '+' : '') +
+      (Math.round((current - previous) / previous * 100)) + '%' + suffix + ' vs ' + periodLabel;
+  const studiedKeys = Array.from(new Set(sessions.map(item => asDateInput(item.startedAt)))).sort();
+  let currentStreak = 0;
+  let streakCursor = new Date(todayStart);
+  if (!studiedKeys.includes(asDateInput(streakCursor.getTime()))) streakCursor.setDate(streakCursor.getDate() - 1);
+  while (studiedKeys.includes(asDateInput(streakCursor.getTime()))) { currentStreak++; streakCursor.setDate(streakCursor.getDate() - 1); }
+  let bestStreak = 0, runningStreak = 0, previousKey = '';
+  studiedKeys.forEach(key => {
+    const date = new Date(key + 'T00:00:00'); const prior = new Date(previousKey + 'T00:00:00');
+    runningStreak = previousKey && date.getTime() - prior.getTime() === 86400_000 ? runningStreak + 1 : 1;
+    bestStreak = Math.max(bestStreak, runningStreak); previousKey = key;
+  });
+  const weekdayTotals = Array.from({ length: 7 }, (_, weekday) => {
+    let total = 0;
+    sessions.forEach(item => { const date = new Date(item.startedAt); if (date.getDay() === weekday && item.startedAt >= todayStart - 56 * 86400_000 && item.startedAt < periodEnd) total += item.durationMs; });
+    return { label: new Date(2024, 0, 7 + weekday).toLocaleDateString(undefined, { weekday: 'short' }), duration: total / 8 };
+  });
+  const maxWeekday = Math.max(1, ...weekdayTotals.map(item => item.duration));
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -599,13 +659,38 @@ export default function App() {
         </div>
       </section>}
 
-      {tab === 'insights' && <section className="page">
-        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">YOUR RECORDED TIME</div><h1>Insights</h1></div></div><button className="secondary" onClick={exportData}><Download size={15}/> Export</button></div>
-        <div className="range-switch"><button className={insightRange==='today'?'selected':''} onClick={()=>setInsightRange('today')}>Today</button><button className={insightRange==='week'?'selected':''} onClick={()=>setInsightRange('week')}>7 days</button><button className={insightRange==='month'?'selected':''} onClick={()=>setInsightRange('month')}>30 days</button></div>
-        <div className="stats-grid insights-stats"><div className="stat-card"><div className="stat-head"><span>FOCUS TIME</span><Clock3 size={16}/></div><strong>{formatDuration(insightTotal)}</strong><small>Recorded in range</small></div><div className="stat-card"><div className="stat-head"><span>SESSIONS</span><History size={16}/></div><strong>{insightSessions.length}</strong><small>Completed</small></div><div className="stat-card"><div className="stat-head"><span>QUESTIONS</span><Check size={16}/></div><strong>{insightSessions.reduce((sum,item)=>sum+item.questions,0)}</strong><small>Logged</small></div></div>
-        <div className="stats-grid insights-stats secondary-stats"><div className="stat-card"><div className="stat-head"><span>AVERAGE SESSION</span><Clock3 size={16}/></div><strong>{formatDuration(averageMs)}</strong><small>Per completed session</small></div><div className="stat-card"><div className="stat-head"><span>BREAK TIME</span><Clock3 size={16}/></div><strong>{formatDuration(breakTotal)}</strong><small>Recorded in range</small></div><div className="stat-card"><div className="stat-head"><span>PLANNED TIME</span><CalendarDays size={16}/></div><strong>{formatDuration(plannedMs)}</strong><small>Blocks scheduled up to now</small></div></div>
-        <div className="insights-grid"><div className="panel"><div className="panel-title">FOCUS TIME BY DAY <BarChart3 size={16}/></div><div className={'day-chart '+(insightRange==='month'?'month-chart':'')}>{dayBars.map((item,index)=><div className="day-column" key={item.label+'-'+index}><div className="day-bar-track"><div className="day-bar" style={{height:(item.duration?Math.max(3,item.duration/maxDayDuration*100):0)+'%'}}/></div><small>{item.label}</small></div>)}</div></div>
-          <div className="panel"><div className="panel-title">TIME BY SUBJECT <Clock3 size={16}/></div>{subjectTotals.length===0?<div className="empty-inline">No subject time recorded in this range.</div>:<div className="subject-breakdown">{subjectTotals.map(item=><div className="subject-total" key={item.name}><div><b>{item.name}</b><small>{formatDuration(item.duration)}</small></div><div className="subject-track"><span style={{width:(item.duration/maxSubjectDuration*100)+'%'}}/></div></div>)}</div>}</div>
+      {tab === 'insights' && <section className="page insights-page">
+        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">YOUR STUDY PATTERNS</div><h1>Insights</h1></div></div><button className="secondary" onClick={exportData}><Download size={15}/> Export</button></div>
+        <div className="range-switch"><button className={insightRange==='today'?'selected':''} onClick={()=>setInsightRange('today')}>Today</button><button className={insightRange==='week'?'selected':''} onClick={()=>setInsightRange('week')}>7 days</button><button className={insightRange==='month'?'selected':''} onClick={()=>setInsightRange('month')}>This month</button></div>
+        <div className="insight-summary"><div><span className="eyebrow">{insightRange==='today'?'TODAY':insightRange==='week'?'LAST 7 DAYS':monthStartDate.toLocaleDateString(undefined,{month:'long',year:'numeric'}).toUpperCase()}</span><strong>{formatDuration(insightTotal)}</strong><small>Recorded focus time · {activeDays} study days</small></div><div className="summary-change"><span>{comparison(insightTotal,previousTotal)}</span><small>Compared with {periodLabel}</small></div></div>
+        <div className="stats-grid insights-stats">
+          <div className="stat-card"><div className="stat-head"><span>STUDY TIME</span><Clock3 size={16}/></div><strong>{formatDuration(insightTotal)}</strong><small>{comparison(insightTotal,previousTotal)}</small></div>
+          <div className="stat-card"><div className="stat-head"><span>SESSIONS</span><History size={16}/></div><strong>{insightSessions.length}</strong><small>{comparison(insightSessions.length,previousSessions.length)}</small></div>
+          <div className="stat-card"><div className="stat-head"><span>QUESTIONS</span><Check size={16}/></div><strong>{insightQuestions.toLocaleString()}</strong><small>{comparison(insightQuestions,previousQuestions)}</small></div>
+        </div>
+        <div className="stats-grid insights-stats secondary-stats">
+          <div className="stat-card"><div className="stat-head"><span>DAILY AVERAGE</span><BarChart3 size={16}/></div><strong>{formatDuration(activeDays ? insightTotal / (insightRange==='today'?1:insightRange==='week'?7:dayCount) : 0)}</strong><small>Across calendar days</small></div>
+          <div className="stat-card"><div className="stat-head"><span>AVG. SESSION</span><Clock3 size={16}/></div><strong>{formatDuration(averageMs)}</strong><small>Per saved session</small></div>
+          <div className="stat-card"><div className="stat-head"><span>ACTIVE DAYS</span><CalendarDays size={16}/></div><strong>{activeDays}/{dayCount}</strong><small>{insightRange==='month'?'Days this month':'Days in range'}</small></div>
+        </div>
+        <div className="insights-grid">
+          <div className="panel trend-panel"><div className="panel-title"><span>DAILY FOCUS TREND</span><BarChart3 size={16}/></div><div className="chart-subtitle">Hours studied each day · tap a bar to inspect the date</div>
+            <div className="day-chart"><div className="chart-y-labels"><span>{formatDuration(maxDayDuration)}</span><span>{formatDuration(maxDayDuration/2)}</span><span>0</span></div>{dayBars.map((item,index)=><button className={'day-column '+(selectedHeatmapDate===item.key?'chosen':'')} key={item.key} title={item.key+': '+formatDuration(item.duration)} onClick={()=>setSelectedHeatmapDate(item.key)}><div className="day-bar-track"><div className="day-bar" style={{height:(item.duration?Math.max(3,item.duration/maxDayDuration*100):0)+'%'}}/></div><small>{item.label}</small></button>)}</div>
+          </div>
+          <div className="panel subject-panel"><div className="panel-title"><span>SUBJECT DISTRIBUTION</span><TargetIcon size={16}/></div><div className="chart-subtitle">Share of your total focus time</div>
+            {subjectTotals.length===0?<div className="empty-inline">Complete a session to see your subject split.</div>:<><div className="donut-layout"><div className="donut-chart" style={{background:subjectDonut}} role="img" aria-label={'Subject distribution: '+subjectTotals.map(item=>item.name+' '+Math.round(item.duration/insightTotal*100)+'%').join(', ')}><div className="donut-hole"><strong>{formatDuration(insightTotal)}</strong><small>Total focus</small></div></div><div className="donut-legend">{subjectTotals.map((item,index)=><div className="legend-item" key={item.name}><span style={{background:subjectColors[index%subjectColors.length]}}/><div><b>{item.name}</b><small>{formatDuration(item.duration)}</small></div><strong>{Math.round(item.duration/insightTotal*100)}%</strong></div>)}</div></div></>}
+          </div>
+        </div>
+        <div className="panel heatmap-panel">
+          <div className="panel-title"><span>MONTHLY STUDY ACTIVITY</span><CalendarDays size={16}/></div>
+          <div className="heatmap-heading"><div><strong>{monthStartDate.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</strong><small>{monthDays.filter(item=>item.duration>0).length} days with study recorded</small></div><div className="heatmap-legend"><span>Less</span>{[0,1,2,3,4].map(level=><i key={level} className={'heat-cell level-'+level}/ >)}<span>More</span></div></div>
+          <div className="heatmap-grid">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day=><span className="heatmap-weekday" key={day}>{day}</span>)}{calendarCells.map((item,index)=>item?<button key={item.key} className={'heat-cell level-'+item.level+(selectedDayKey===item.key?' selected':'')} title={item.key+' · '+formatDuration(item.duration)} aria-label={item.key+', '+formatDuration(item.duration)} onClick={()=>setSelectedHeatmapDate(item.key)}>{item.day}</button>:<span className="heat-cell empty" key={'blank-'+index}/>)}</div>
+          <div className="selected-day-detail"><div><span className="eyebrow">SELECTED DAY</span><strong>{new Date(selectedDayKey+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</strong><small>{selectedDaySessions.length} sessions · {selectedDaySessions.reduce((sum,item)=>sum+item.questions,0)} questions</small></div><strong>{formatDuration(selectedDay.duration)}</strong></div>
+          {selectedDaySessions.length>0&&<div className="heatmap-sessions">{selectedDaySessions.map(item=><div key={item.id}><span>{item.subject}{item.task?' · '+item.task:''}</span><b>{formatDuration(item.durationMs)}</b></div>)}</div>}
+        </div>
+        <div className="insights-grid lower-insights">
+          <div className="panel"><div className="panel-title"><span>WEEKLY RHYTHM</span><CalendarDays size={16}/></div><div className="chart-subtitle">Average focus time by weekday · last 8 weeks</div><div className="weekday-chart">{weekdayTotals.map(item=><div className="weekday-column" key={item.label}><div className="weekday-track"><span style={{height:(item.duration/maxWeekday*100)+'%'}}/></div><small>{item.label}</small><b>{formatDuration(item.duration)}</b></div>)}</div></div>
+          <div className="panel"><div className="panel-title"><span>CONSISTENCY & RECORDS</span><Flame size={16}/></div><div className="record-list"><div><span>Current streak</span><strong>{currentStreak} days</strong></div><div><span>Best streak</span><strong>{bestStreak} days</strong></div><div><span>Best day this month</span><strong>{formatDuration(Math.max(0,...monthDays.map(item=>item.duration)))}</strong></div><div><span>Questions per focus hour</span><strong>{insightTotal?Math.round(insightQuestions/(insightTotal/3600000)):0}</strong></div><div><span>Break time</span><strong>{formatDuration(breakTotal)}</strong></div><div><span>Planned time in range</span><strong>{formatDuration(plannedMs)}</strong></div></div></div>
         </div>
         <div className="section-heading recent-heading"><div><div className="eyebrow">SESSION LOG</div><h2>Recent sessions</h2></div><span className="count-pill">{sessions.length} total</span></div>
         {sessions.length===0?<div className="empty-state"><History size={22}/><span>No sessions recorded yet</span></div>:<SessionList sessions={sessions} onDelete={id=>setSessions(old=>old.filter(item=>item.id!==id))}/>}
