@@ -100,6 +100,7 @@ export default function App() {
   const [noteColor, setNoteColor] = useState<PlannerNote['color']>('butter');
   const [noteDate, setNoteDate] = useState(asDateInput(Date.now()));
   const [noteHasReminder, setNoteHasReminder] = useState(false);
+  const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [noteReminderTime, setNoteReminderTime] = useState(asTimeInput(Date.now() + 60 * 60_000));
   const [boardFilter, setBoardFilter] = useState<'all' | 'selected'>('all');
   const [prefs, setPrefs] = useState<Preferences>(() => ({ ...DEFAULT_PREFS, ...read('target.preferences.v2', {}) }));
@@ -407,13 +408,13 @@ export default function App() {
       color: noteColor, date: noteDate || null, reminderAt: Number.isFinite(reminderAt) ? reminderAt : null,
       pinned: false, done: false, createdAt: Date.now()
     };
-    setPlannerNotes(old => [note,...old]);
+    setPlannerNotes(old => editingNoteId ? old.map(item => item.id === editingNoteId ? {...item,...note,id:item.id,createdAt:item.createdAt} : item) : [note,...old]);
     if (note.reminderAt && note.reminderAt > Date.now() && prefs.notifications && Capacitor.isNativePlatform()) {
       void LocalNotifications.schedule({notifications:[{id:Math.floor(Math.random()*1_000_000_000)+1000,
         title:note.kind==='goal'?'Goal reminder':note.kind==='task'?'Task reminder':'Planner note',
         body:note.title,schedule:{at:new Date(note.reminderAt),allowWhileIdle:true}}]}).catch(()=>undefined);
     }
-    setNoteTitle(''); setNoteBody(''); setNoteHasReminder(false);
+    setNoteTitle(''); setNoteBody(''); setNoteHasReminder(false); setEditingNoteId(null);
   }
   function movePlannerNote(note: PlannerNote, date: string | null) {
     setPlannerNotes(old=>old.map(item=>item.id===note.id?{...item,date}:item));
@@ -680,7 +681,7 @@ export default function App() {
             {(plannerView==='month'?plannerMonthDays:plannerWeekDays).map(day=>{
               const key=asDateInput(day); const inMonth=day.getMonth()===plannerMonth.getMonth();
               const count=plannerNotes.filter(note=>note.date===key&&!note.done).length + schedule.filter(item=>asDateInput(item.startsAt)===key&&!item.done&&!item.skipped).length;
-              return <button key={key} className={'calendar-day '+(key===selectedPlannerDate?'chosen ':'')+(key===asDateInput(now)?'today ':'')+(!inMonth&&plannerView==='month'?'muted':'')} onClick={()=>{setSelectedPlannerDate(key);setNoteDate(key);setBlockDate(key);if(plannerView==='week')setPlannerMonth(new Date(day.getFullYear(),day.getMonth(),1));}}>
+              return <button key={key} className={'calendar-day '+(key===selectedPlannerDate?'chosen ':'')+(key===asDateInput(now)?'today ':'')+(!inMonth&&plannerView==='month'?'muted':'')} onClick={()=>{setSelectedPlannerDate(key);setNoteDate(key);setBlockDate(key);if(plannerView==='week'||!inMonth)setPlannerMonth(new Date(day.getFullYear(),day.getMonth(),1));}}>
                 <span>{day.getDate()}</span>{count>0&&<i className="calendar-dots">{Array.from({length:Math.min(3,count)},(_,i)=><b key={i}/>)}</i>}
               </button>;
             })}
@@ -715,13 +716,13 @@ export default function App() {
             <label className="toggle-row"><input type="checkbox" checked={noteHasReminder} onChange={event=>setNoteHasReminder(event.target.checked)}/><span><Bell size={15}/> Set a reminder</span></label>
             {noteHasReminder&&<label className="field-label" htmlFor="note-reminder-time">Reminder time</label>}
             {noteHasReminder&&<input id="note-reminder-time" type="time" value={noteReminderTime} onChange={event=>setNoteReminderTime(event.target.value)}/>}
-            <button className="primary full" disabled={!noteTitle.trim()} onClick={addPlannerNote}><Plus size={16}/> Pin to board</button>
+            <button className="primary full" disabled={!noteTitle.trim()} onClick={addPlannerNote}><Plus size={16}/> {editingNoteId?'Save changes':'Pin to board'}</button>{editingNoteId&&<button className="text-btn" onClick={()=>{setEditingNoteId(null);setNoteTitle('');setNoteBody('');setNoteHasReminder(false);}}>Cancel edit</button>}
           </div>
           <div className="sticky-board">
             {visibleNotes.length===0?<div className="board-empty"><StickyNote size={28}/><b>Your board is waiting</b><span>Create a sticky note and pin it here.</span></div>:<div className="sticky-grid">{visibleNotes.map(note=><article key={note.id} className={'sticky-card '+note.color+(note.done?' completed':'')}>
               <div className="sticky-top"><span>{note.kind==='goal'?'GOAL':note.kind==='task'?'TASK':'NOTE'}</span><div><button aria-label={note.pinned?'Unpin note':'Pin note'} onClick={()=>setPlannerNotes(old=>old.map(item=>item.id===note.id?{...item,pinned:!item.pinned}:item))}><Pin size={15} fill={note.pinned?'currentColor':'none'}/></button><button aria-label="Delete note" onClick={()=>deletePlannerNote(note)}><X size={16}/></button></div></div>
               <h3>{note.title}</h3>{note.body&&<p>{note.body}</p>}<div className="sticky-meta">{note.date?<button onClick={()=>{setSelectedPlannerDate(note.date!);setNoteDate(note.date!);setPlannerMonth(new Date(note.date!+'T12:00:00'));setBoardFilter('selected');}}><CalendarDays size={12}/>{new Date(note.date+'T12:00:00').toLocaleDateString(undefined,{day:'numeric',month:'short'})}</button>:<span>Unscheduled</span>}{note.reminderAt&&<span><Bell size={11}/>{timeText(new Date(note.reminderAt),prefs.hour12)}</span>}</div>
-              <div className="sticky-actions"><button onClick={()=>setPlannerNotes(old=>old.map(item=>item.id===note.id?{...item,done:!item.done}:item))}><Check size={13}/>{note.done?'Reopen':'Done'}</button><select aria-label={'Move '+note.title+' to date'} value={note.date??''} onChange={event=>movePlannerNote(note,event.target.value||null)}><option value="">No date</option>{Array.from({length:35},(_,i)=>{const d=new Date();d.setDate(d.getDate()+i);return <option key={asDateInput(d)} value={asDateInput(d)}>{d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})}</option>;})}</select></div>
+              <div className="sticky-actions"><button onClick={()=>{setEditingNoteId(note.id);setNoteTitle(note.title);setNoteBody(note.body);setNoteKind(note.kind);setNoteColor(note.color);setNoteDate(note.date??asDateInput(now));setNoteHasReminder(!!note.reminderAt);setNoteReminderTime(note.reminderAt?asTimeInput(note.reminderAt):asTimeInput(now+60*60_000));document.querySelector('.sticky-composer')?.scrollIntoView({behavior:'smooth',block:'start'});}}><StickyNote size={13}/>Edit</button><button onClick={()=>setPlannerNotes(old=>old.map(item=>item.id===note.id?{...item,done:!item.done}:item))}><Check size={13}/>{note.done?'Reopen':'Done'}</button><select aria-label={'Move '+note.title+' to date'} value={note.date??''} onChange={event=>movePlannerNote(note,event.target.value||null)}><option value="">No date</option>{Array.from({length:35},(_,i)=>{const d=new Date();d.setDate(d.getDate()+i);return <option key={asDateInput(d)} value={asDateInput(d)}>{d.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'})}</option>;})}</select></div>
             </article>)}</div>}
           </div>
         </div>
