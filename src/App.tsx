@@ -269,6 +269,9 @@ export default function App() {
   }
   function switchMode(next: ClockMode) {
     if (anyClockRunning || next === mode) return;
+    if ((focus.status === 'paused' || stopwatch.elapsed > 0) &&
+        !window.confirm('Discard the paused timer and switch modes?')) return;
+    void cancelTimerNotification();
     setMode(next); setPhase('focus'); setFocus(resetFocus(minutes * 60_000));
     setStopwatch({ running: false, elapsed: 0, startedAt: 0 });
     setSessionStartedAt(null); completedAtRef.current = null;
@@ -529,7 +532,7 @@ export default function App() {
             <div className="panel"><div className="panel-title">SESSION SETUP <ChevronDown size={15}/></div>
               <label className="field-label" htmlFor="subject">Subject</label><select id="subject" value={subject} disabled={anyClockRunning} onChange={event=>setSubject(event.target.value)}>{subjects.map(item=><option key={item}>{item}</option>)}</select>
               <label className="field-label task-label" htmlFor="study-task">What are you working on?</label><input id="study-task" className="task-input" value={task} disabled={anyClockRunning} onChange={event=>setTask(event.target.value)} maxLength={100} placeholder="e.g. Rotational motion practice"/>
-              <div className="question-row"><div><label className="field-label">Questions solved</label><small>Count as you work</small></div><div className="stepper"><button aria-label="Decrease questions" disabled={anyClockRunning} onClick={()=>setQuestions(value=>Math.max(0,value-1))}>−</button><b>{questions}</b><button aria-label="Increase questions" disabled={anyClockRunning} onClick={()=>setQuestions(value=>value+1)}>+</button></div></div>
+              <div className="question-row"><div><label className="field-label">Questions solved</label><small>Count as you work</small></div><div className="stepper"><button aria-label="Decrease questions" onClick={()=>setQuestions(value=>Math.max(0,value-1))}>−</button><b>{questions}</b><button aria-label="Increase questions" onClick={()=>setQuestions(value=>value+1)}>+</button></div></div>
               <div className="save-note"><Check size={15}/> Session context is restored if the app closes.</div>
             </div>
             {mode !== 'stopwatch' && mode !== 'flowtime' && <div className="panel"><div className="panel-title">{mode === 'intervals' ? 'INTERVAL PLAN' : 'DURATION'} <Timer size={15}/></div>
