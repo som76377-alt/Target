@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import {
-  AlarmClock, ArrowLeft, ArrowRight, BookOpen, CalendarClock, Check, ChevronDown,
+  AlarmClock, ArrowLeft, ArrowRight, CalendarClock, Check, ChevronDown,
   CircleHelp, Clock3, Flame, History, Pause, Play, RotateCcw, Settings2,
   Target as TargetIcon, Timer, X
 } from 'lucide-react';
@@ -308,7 +308,7 @@ export default function App() {
         </div>
 
         <div className="stats-grid">
-          <div className="stat-card"><div className="stat-head"><span>RECORDED STUDY</span><Clock3 size={16}/></div><strong>{formatDuration(totalStudy)}</strong><small>Completed focus time</small></div>
+          <div className="stat-card"><div className="stat-head"><span>RECORDED STUDY</span><Clock3 size={16}/></div><strong>{formatDuration(totalStudy)}</strong><small>Saved study time</small></div>
           <div className="stat-card"><div className="stat-head"><span>SESSIONS</span><Flame size={16}/></div><strong>{sessions.length}</strong><small>Saved sessions</small></div>
           <div className="stat-card"><div className="stat-head"><span>QUESTIONS</span><Check size={16}/></div><strong>{sessions.reduce((sum, item) => sum + item.questions, 0)}</strong><small>Logged in sessions</small></div>
         </div>
@@ -427,6 +427,7 @@ export default function App() {
               <div className="save-note"><Check size={15}/> Session details are saved with completed focus time.</div>
             </div>
 
+            {mode !== 'stopwatch' && <>
             <div className="panel">
               <div className="panel-title">{mode === 'intervals' ? 'INTERVAL PLAN' : 'DURATION'} <Timer size={15}/></div>
               {mode === 'intervals' ? <>
@@ -467,6 +468,7 @@ export default function App() {
                 </div>
               </>}
             </div>
+            </>}
             <div className="panel quick-panel">
               <button className="quick-row" onClick={() => navigate('history')}><History size={17}/> Session history <ArrowRight size={15}/></button>
               <button className="quick-row" onClick={() => setShowSettings(true)}><Settings2 size={17}/> Clock preferences <ArrowRight size={15}/></button>
