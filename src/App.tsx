@@ -316,12 +316,12 @@ export default function App() {
   function discardFocus() {
     if (!window.confirm('Discard this timer session without saving it?')) return;
     void cancelTimerNotification(); setFocus(resetFocus(minutes * 60_000)); setPhase('focus');
-    setSessionStartedAt(null); setQuestions(0); setTask(''); completedAtRef.current = null;
+    setSessionStartedAt(null); setBreakStartedAt(null); setQuestions(0); setTask(''); completedAtRef.current = null;
   }
   function resetCurrent() {
     if ((timerRunning || focus.status === 'paused') && !window.confirm('Reset this timer and discard its current session?')) return;
     void cancelTimerNotification(); setFocus(resetFocus(minutes * 60_000)); setPhase('focus');
-    setSessionStartedAt(null); setQuestions(0); setTask(''); completedAtRef.current = null;
+    setSessionStartedAt(null); setBreakStartedAt(null); setQuestions(0); setTask(''); completedAtRef.current = null;
   }
   function toggleStopwatch() {
     const timestamp = Date.now();
