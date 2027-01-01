@@ -423,6 +423,12 @@ export default function App() {
     setPlannerNotes(old=>old.filter(item=>item.id!==note.id));
   }
   function changePlannerMonth(delta: number) {
+    if (plannerView === 'week') {
+      const day = new Date(selectedPlannerDate + 'T12:00:00'); day.setDate(day.getDate() + delta * 7);
+      const key = asDateInput(day); setSelectedPlannerDate(key); setNoteDate(key); setBlockDate(key);
+      setPlannerMonth(new Date(day.getFullYear(), day.getMonth(), 1));
+      return;
+    }
     setPlannerMonth(old=>new Date(old.getFullYear(),old.getMonth()+delta,1));
   }
   function addScheduleBlock() {
@@ -674,7 +680,7 @@ export default function App() {
       {tab === 'planner' && <section className="page planner-page">
         <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">YOUR SPACE TO THINK AHEAD</div><h1>Planner</h1></div></div><span className="count-pill">{plannerNotes.filter(note=>!note.done).length + schedule.filter(item=>!item.done&&!item.skipped).length} open plans</span></div>
         <div className="planner-calendar panel">
-          <div className="planner-calendar-head"><div><div className="eyebrow">YOUR CALENDAR</div><h2>{plannerMonth.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</h2></div><div className="calendar-tools"><button className="icon-btn" aria-label="Previous month" onClick={()=>changePlannerMonth(-1)}><ChevronLeft size={18}/></button><button className="text-btn today-btn" onClick={()=>{const today=asDateInput(Date.now());setSelectedPlannerDate(today);setNoteDate(today);setPlannerMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));}}>Today</button><button className="icon-btn" aria-label="Next month" onClick={()=>changePlannerMonth(1)}><ChevronRight size={18}/></button></div></div>
+          <div className="planner-calendar-head"><div><div className="eyebrow">YOUR CALENDAR</div><h2>{plannerView==='month'?plannerMonth.toLocaleDateString(undefined,{month:'long',year:'numeric'}):plannerWeekDays[0].toLocaleDateString(undefined,{day:'numeric',month:'short'})+' – '+plannerWeekDays[6].toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'})}</h2></div><div className="calendar-tools"><button className="icon-btn" aria-label="Previous month" onClick={()=>changePlannerMonth(-1)}><ChevronLeft size={18}/></button><button className="text-btn today-btn" onClick={()=>{const today=asDateInput(Date.now());setSelectedPlannerDate(today);setNoteDate(today);setPlannerMonth(new Date(new Date().getFullYear(),new Date().getMonth(),1));}}>Today</button><button className="icon-btn" aria-label="Next month" onClick={()=>changePlannerMonth(1)}><ChevronRight size={18}/></button></div></div>
           <div className="calendar-view-switch"><button className={plannerView==='month'?'selected':''} onClick={()=>setPlannerView('month')}>Month</button><button className={plannerView==='week'?'selected':''} onClick={()=>setPlannerView('week')}>Week</button></div>
           <div className="calendar-grid">
             {['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(day=><div className="calendar-weekday" key={day}>{day}</div>)}
