@@ -139,16 +139,24 @@ export default function App() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     let mounted = true;
-    let listener: { remove: () => Promise<void> } | undefined;
+    const listeners: { remove: () => Promise<void> }[] = [];
     void NativeApp.addListener('backButton', () => backHandler.current())
       .then(handle => {
-        if (mounted) listener = handle;
+        if (mounted) listeners.push(handle);
+        else void handle.remove();
+      })
+      .catch(() => undefined);
+    void NativeApp.addListener('edgeGesture', event => {
+      if (event.phase === 'commit') backHandler.current();
+    })
+      .then(handle => {
+        if (mounted) listeners.push(handle);
         else void handle.remove();
       })
       .catch(() => undefined);
     return () => {
       mounted = false;
-      if (listener) void listener.remove();
+      for (const listener of listeners) void listener.remove();
     };
   }, []);
 
