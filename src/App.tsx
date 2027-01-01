@@ -4,7 +4,7 @@ import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { Haptics, ImpactStyle } from '@capacitor/haptics';
 import {
-  AlarmClock, ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Check,
+  AlarmClock, ArrowLeft, ArrowRight, CalendarClock, CalendarDays, Check, BookOpen, BrainCircuit, House,
   ChevronDown, CircleHelp, Clock3, Download, Expand, Flame, History,
   Pause, Play, Plus, RotateCcw, Settings2, Target as TargetIcon, Timer,
   Trash2, X, Zap, BarChart3, Bell, SkipForward, Coffee
@@ -19,7 +19,7 @@ type Session = {
   id: string; startedAt: number; durationMs: number; subject: string;
   task: string; questions: number; kind: 'focus' | 'stopwatch' | 'flowtime';
 };
-type Tab = 'overview' | 'focus' | 'schedule' | 'insights';
+type Tab = 'home' | 'clock' | 'planner' | 'syllabus' | 'practice';
 type ClockMode = 'timer' | 'intervals' | 'stopwatch' | 'flowtime';
 type ScheduleBlock = {
   id: string; title: string; subject: string; startsAt: number;
@@ -56,7 +56,7 @@ const timeText = (date: Date, hour12: boolean) => new Intl.DateTimeFormat(undefi
   hour: '2-digit', minute: '2-digit', hour12
 }).format(date);
 const isTab = (value: unknown): value is Tab =>
-  value === 'overview' || value === 'focus' || value === 'schedule' || value === 'insights';
+  value === 'home' || value === 'clock' || value === 'planner' || value === 'syllabus' || value === 'practice';
 const asDateInput = (value: number) => {
   const date = new Date(value);
   return String(date.getFullYear()) + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
@@ -69,7 +69,7 @@ const sessionId = () => globalThis.crypto?.randomUUID?.() ?? String(Date.now()) 
 
 export default function App() {
   const [now, setNow] = useState(Date.now());
-  const [tab, setTab] = useState<Tab>('overview');
+  const [tab, setTab] = useState<Tab>('home');
   const [mode, setMode] = useState<ClockMode>(() => read('target.clock-mode.v2', 'timer'));
   const [phase, setPhase] = useState<IntervalPhase>(() => read('target.clock-phase.v2', 'focus'));
   const [completedRounds, setCompletedRounds] = useState(() => read('target.interval-rounds.v1', 0));
@@ -132,9 +132,9 @@ export default function App() {
   const goBack = useCallback(() => {
     if (showSettings) { setShowSettings(false); return; }
     if (historyDepth.current > 0) { window.history.back(); return; }
-    if (tab !== 'overview') {
-      setTab('overview');
-      window.history.replaceState({ targetTab: 'overview' }, '', window.location.pathname + window.location.search + '#overview');
+    if (tab !== 'home') {
+      setTab('home');
+      window.history.replaceState({ targetTab: 'home' }, '', window.location.pathname + window.location.search + '#overview');
       return;
     }
     if (Capacitor.isNativePlatform()) void NativeApp.exitApp();
@@ -144,11 +144,11 @@ export default function App() {
     const initial = window.location.hash.slice(1);
     if (isTab(initial)) setTab(initial);
     window.history.replaceState({ targetTab: isTab(initial) ? initial : 'overview' }, '',
-      window.location.pathname + window.location.search + '#' + (isTab(initial) ? initial : 'overview'));
+      window.location.pathname + window.location.search + '#' + (isTab(initial) ? initial : 'home'));
     const onPopState = (event: PopStateEvent) => {
       historyDepth.current = Math.max(0, historyDepth.current - 1);
       const destination = (event.state as { targetTab?: unknown } | null)?.targetTab;
-      setTab(isTab(destination) ? destination : 'overview'); setShowSettings(false);
+      setTab(isTab(destination) ? destination : 'home'); setShowSettings(false);
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
@@ -518,25 +518,25 @@ export default function App() {
 
   return <div className="app-shell">
     <aside className="sidebar">
-      <button className="brand" onClick={() => navigate('overview')} aria-label="Go to clock home"><span className="brand-mark"><TargetIcon size={21}/></span><span>target</span></button>
+      <button className="brand" onClick={() => navigate('home')} aria-label="Go to clock home"><span className="brand-mark"><TargetIcon size={21}/></span><span>target</span></button>
       <div className="side-label">CLOCK</div>
       <nav className="desktop-nav" aria-label="Main navigation">
-        <button className={tab === 'overview' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('overview')}><Clock3 size={18}/>Clock</button>
-        <button className={tab === 'focus' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('focus')}><Timer size={18}/>Study timer</button>
-        <button className={tab === 'schedule' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('schedule')}><CalendarDays size={18}/>Schedule</button>
-        <button className={tab === 'insights' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('insights')}><BarChart3 size={18}/>Insights</button>
+        <button className={tab === 'home' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('home')}><Clock3 size={18}/>Clock</button>
+        <button className={tab === 'clock' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('clock')}><Timer size={18}/>Study timer</button>
+        <button className={tab === 'planner' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('planner')}><CalendarDays size={18}/>Schedule</button>
+        <button className={tab === 'home' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('insights')}><BarChart3 size={18}/>Insights</button>
       </nav>
       <div className="sidebar-bottom"><span className="offline-dot"/>Offline ready</div>
     </aside>
     <main className="main">
       <header className="topbar">
-        <button className="mobile-brand" onClick={() => navigate('overview')}><span className="brand-mark"><TargetIcon size={19}/></span>target</button>
+        <button className="mobile-brand" onClick={() => navigate('home')}><span className="brand-mark"><TargetIcon size={19}/></span>target</button>
         <div className="top-date">{dateText(new Date(now))}</div>
         <button className="icon-btn" aria-label="Clock settings" onClick={() => setShowSettings(true)}><Settings2 size={19}/></button>
       </header>
 
-      {tab === 'overview' && <section className="page">
-        <div className="welcome-row"><div><div className="eyebrow">YOUR LOCAL CLOCK</div><h1>Clock</h1></div><button className="primary small" onClick={() => navigate('focus')}><Play size={15} fill="currentColor"/> Start studying</button></div>
+      {tab === 'home' && <section className="page">
+        <div className="welcome-row"><div><div className="eyebrow">YOUR STUDY SPACE</div><h1>Home</h1></div><button className="primary small" onClick={() => navigate('clock')}><Play size={15} fill="currentColor"/> Start studying</button></div>
         <div className="clock-card"><div className="clock-left"><div className="eyebrow light">LOCAL TIME · {timeZone()}</div><div className="live-clock">{clockText(new Date(now), prefs.hour12, prefs.showSeconds)}</div><div className="clock-date">{dateText(new Date(now))}</div></div><div className="clock-symbol"><Clock3 size={34}/></div></div>
         <div className="stats-grid">
           <div className="stat-card"><div className="stat-head"><span>TODAY'S STUDY</span><Clock3 size={16}/></div><strong>{formatDuration(todayStudy)}</strong><small>Saved focus time</small></div>
@@ -546,16 +546,16 @@ export default function App() {
         {nextBlock && <div className="next-block-card"><div className="next-block-top"><span className="eyebrow">UP NEXT</span><span className="count-pill">{nextBlock.startsAt <= now ? 'Scheduled now' : 'In ' + formatDuration(nextBlock.startsAt - now)}</span></div><h2>{nextBlock.title}</h2><p>{nextBlock.subject} · {timeText(new Date(nextBlock.startsAt), prefs.hour12)} · {nextBlock.durationMinutes} min</p><button className="primary small" onClick={() => startBlock(nextBlock)}><Play size={14} fill="currentColor"/> Start block</button></div>}
         <div className="section-heading"><div><div className="eyebrow">CLOCK MODES</div><h2>Choose how to time your study</h2></div></div>
         <div className="tool-grid">
-          <button className="tool-card" onClick={() => { switchMode('timer'); navigate('focus'); }}><span className="tool-icon lime"><Timer size={21}/></span><span><b>Countdown timer</b><small>Set a focused study duration</small></span><ArrowRight size={17}/></button>
-          <button className="tool-card" onClick={() => { switchMode('intervals'); navigate('focus'); }}><span className="tool-icon violet"><CalendarClock size={21}/></span><span><b>Study intervals</b><small>Focus blocks with planned breaks</small></span><ArrowRight size={17}/></button>
-          <button className="tool-card" onClick={() => { switchMode('flowtime'); navigate('focus'); }}><span className="tool-icon blue"><Zap size={21}/></span><span><b>Flowtime</b><small>Study at your own pace</small></span><ArrowRight size={17}/></button>
-          <button className="tool-card" onClick={() => { switchMode('stopwatch'); navigate('focus'); }}><span className="tool-icon blue"><AlarmClock size={21}/></span><span><b>Stopwatch</b><small>Measure open-ended study time</small></span><ArrowRight size={17}/></button>
+          <button className="tool-card" onClick={() => { switchMode('timer'); navigate('clock'); }}><span className="tool-icon lime"><Timer size={21}/></span><span><b>Countdown timer</b><small>Set a focused study duration</small></span><ArrowRight size={17}/></button>
+          <button className="tool-card" onClick={() => { switchMode('intervals'); navigate('clock'); }}><span className="tool-icon violet"><CalendarClock size={21}/></span><span><b>Study intervals</b><small>Focus blocks with planned breaks</small></span><ArrowRight size={17}/></button>
+          <button className="tool-card" onClick={() => { switchMode('flowtime'); navigate('clock'); }}><span className="tool-icon blue"><Zap size={21}/></span><span><b>Flowtime</b><small>Study at your own pace</small></span><ArrowRight size={17}/></button>
+          <button className="tool-card" onClick={() => { switchMode('stopwatch'); navigate('clock'); }}><span className="tool-icon blue"><AlarmClock size={21}/></span><span><b>Stopwatch</b><small>Measure open-ended study time</small></span><ArrowRight size={17}/></button>
         </div>
         <div className="section-heading recent-heading"><div><div className="eyebrow">RECENT ACTIVITY</div><h2>Latest sessions</h2></div><button className="text-btn" onClick={() => navigate('insights')}>View insights <ArrowRight size={14}/></button></div>
         {sessions.length === 0 ? <div className="empty-state"><History size={22}/><span>No sessions recorded yet</span></div> : <SessionList sessions={sessions.slice(0, 3)} onDelete={id => setSessions(old => old.filter(item => item.id !== id))}/>}
       </section>}
 
-      {tab === 'focus' && <section className="page focus-page">
+      {tab === 'clock' && <section className="page focus-page">
         <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">CLOCK MODES</div><h1>Study timer</h1></div></div>
           <div className="mode-switch" role="group" aria-label="Clock mode">
             <button className={mode === 'timer' ? 'selected' : ''} disabled={anyClockRunning && mode !== 'timer'} onClick={() => switchMode('timer')}>Timer</button>
@@ -609,13 +609,13 @@ export default function App() {
                 <div className="custom-duration"><label className="field-label" htmlFor="custom-minutes">Custom minutes (1–180)</label><div className="custom-duration-row"><input id="custom-minutes" type="number" min="1" max="180" value={customMinutes} disabled={anyClockRunning||focus.status==='paused'} onChange={event=>setCustomMinutes(event.target.value)}/><button className="apply-duration" disabled={anyClockRunning||focus.status==='paused'} onClick={applyCustomDuration}>Apply</button></div></div>
               </>}
             </div>}
-            <div className="panel quick-panel"><button className="quick-row" onClick={()=>navigate('schedule')}><CalendarDays size={17}/> Today's schedule <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>navigate('insights')}><BarChart3 size={17}/> Study insights <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>setShowSettings(true)}><Settings2 size={17}/> Clock preferences <ArrowRight size={15}/></button></div>
+            <div className="panel quick-panel"><button className="quick-row" onClick={()=>navigate('planner')}><CalendarDays size={17}/> Today's planner <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>navigate('insights')}><BarChart3 size={17}/> Study insights <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>setShowSettings(true)}><Settings2 size={17}/> Clock preferences <ArrowRight size={15}/></button></div>
           </div>
         </div>
       </section>}
 
-      {tab === 'schedule' && <section className="page">
-        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">PLAN YOUR STUDY TIME</div><h1>Schedule</h1></div></div><span className="count-pill">{schedule.filter(item=>!item.done&&!item.skipped).length} upcoming</span></div>
+      {tab === 'planner' && <section className="page">
+        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">PLAN YOUR STUDY TIME</div><h1>Planner</h1></div></div><span className="count-pill">{schedule.filter(item=>!item.done&&!item.skipped).length} upcoming</span></div>
         <div className="planner-layout">
           <div className="panel planner-form"><div className="panel-title">ADD A STUDY BLOCK <Plus size={16}/></div>
             <label className="field-label" htmlFor="block-title">What will you study?</label><input id="block-title" className="task-input" value={blockTitle} maxLength={100} onChange={event=>setBlockTitle(event.target.value)} placeholder="e.g. Electrostatics numericals"/>
@@ -638,8 +638,8 @@ export default function App() {
         </div>
       </section>}
 
-      {tab === 'insights' && <section className="page insights-page">
-        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">YOUR STUDY PATTERNS</div><h1>Insights</h1></div></div><button className="secondary" onClick={exportData}><Download size={15}/> Export</button></div>
+      {tab === 'home' && <section className="page insights-page home-insights">
+        <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">YOUR PROGRESS, ALL IN ONE PLACE</div><h2>Study insights</h2></div></div><button className="secondary" onClick={exportData}><Download size={15}/> Export data</button></div>
         <div className="range-switch"><button className={insightRange==='today'?'selected':''} onClick={()=>setInsightRange('today')}>Today</button><button className={insightRange==='week'?'selected':''} onClick={()=>setInsightRange('week')}>7 days</button><button className={insightRange==='month'?'selected':''} onClick={()=>setInsightRange('month')}>This month</button></div>
         <div className="insight-summary"><div><span className="eyebrow">{insightRange==='today'?'TODAY':insightRange==='week'?'LAST 7 DAYS':monthStartDate.toLocaleDateString(undefined,{month:'long',year:'numeric'}).toUpperCase()}</span><strong>{formatDuration(insightTotal)}</strong><small>Recorded focus time · {activeDays} study days</small></div><div className="summary-change"><span>{comparison(insightTotal,previousTotal)}</span><small>Compared with {periodLabel}</small></div></div>
         <div className="stats-grid insights-stats">
@@ -677,9 +677,9 @@ export default function App() {
     </main>
 
     <nav className="mobile-nav" aria-label="Main navigation">
-      <button className={tab==='overview'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('overview')}><Clock3 size={19}/><span>Clock</span></button>
-      <button className={tab==='focus'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('focus')}><Timer size={19}/><span>Timer</span></button>
-      <button className={tab==='schedule'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('schedule')}><CalendarDays size={19}/><span>Schedule</span></button>
+      <button className={tab==='overview'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('home')}><Clock3 size={19}/><span>Clock</span></button>
+      <button className={tab==='focus'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('clock')}><Timer size={19}/><span>Timer</span></button>
+      <button className={tab==='schedule'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('planner')}><CalendarDays size={19}/><span>Schedule</span></button>
       <button className={tab==='insights'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('insights')}><BarChart3 size={19}/><span>Insights</span></button>
     </nav>
 
