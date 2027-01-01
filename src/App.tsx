@@ -30,6 +30,7 @@ type Preferences = {
   sound: boolean; vibration: boolean; keepAwake: boolean;
 };
 type StopwatchState = { running: boolean; elapsed: number; startedAt: number };
+type BreakLog = { id: string; startedAt: number; durationMs: number };
 const DEFAULT_SUBJECTS = ['Physics', 'Chemistry', 'Mathematics', 'Biology', 'Other'];
 const DEFAULT_PREFS: Preferences = {
   hour12: false, showSeconds: true, notifications: false,
@@ -81,6 +82,8 @@ export default function App() {
   const [task, setTask] = useState(() => read('target.active-task.v2', ''));
   const [questions, setQuestions] = useState(() => read('target.active-questions.v2', 0));
   const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(() => read('target.session-started.v2', null));
+  const [breakStartedAt, setBreakStartedAt] = useState<number | null>(() => read('target.break-started.v2', null));
+  const [breakLogs, setBreakLogs] = useState<BreakLog[]>(() => read('target.break-logs.v2', []));
   const [stopwatch, setStopwatch] = useState<StopwatchState>(() => read('target.stopwatch.v2', { running: false, elapsed: 0, startedAt: 0 }));
   const [sessions, setSessions] = useState<Session[]>(() => read('target.sessions.v1', []));
   const [subjects, setSubjects] = useState<string[]>(() => read('target.subjects.v2', DEFAULT_SUBJECTS));
@@ -112,11 +115,12 @@ export default function App() {
     save('target.short-break.v1', shortBreakMinutes); save('target.long-break.v1', longBreakMinutes);
     save('target.long-break-every.v2', longBreakEvery); save('target.active-subject.v2', subject);
     save('target.active-task.v2', task); save('target.active-questions.v2', questions);
-    save('target.session-started.v2', sessionStartedAt); save('target.stopwatch.v2', stopwatch);
+    save('target.session-started.v2', sessionStartedAt); save('target.break-started.v2', breakStartedAt);
+    save('target.break-logs.v2', breakLogs); save('target.stopwatch.v2', stopwatch);
     save('target.sessions.v1', sessions); save('target.subjects.v2', subjects);
     save('target.schedule.v2', schedule); save('target.preferences.v2', prefs);
   }, [focus, mode, phase, minutes, completedRounds, shortBreakMinutes, longBreakMinutes,
-    longBreakEvery, subject, task, questions, sessionStartedAt, stopwatch, sessions, subjects, schedule, prefs]);
+    longBreakEvery, subject, task, questions, sessionStartedAt, breakStartedAt, breakLogs, stopwatch, sessions, subjects, schedule, prefs]);
 
   const navigate = useCallback((next: Tab) => {
     if (next === tab) return;
@@ -213,6 +217,11 @@ export default function App() {
       } catch { /* optional sound */ }
     }
   }
+  function recordBreak(durationMs: number, startedAt?: number) {
+    const safeDuration = Math.max(0, Math.round(durationMs));
+    if (safeDuration < 1000) return;
+    setBreakLogs(old => [{ id: sessionId(), startedAt: startedAt ?? Date.now() - safeDuration, durationMs: safeDuration }, ...old].slice(0, 1000));
+  }
   function recordSession(durationMs: number, kind: Session['kind'], startedAt?: number) {
     const safeDuration = Math.max(0, Math.round(durationMs));
     if (safeDuration < 1000) return;
@@ -229,6 +238,8 @@ export default function App() {
     completedAtRef.current = focus.endsAt;
     void cancelTimerNotification(); void sendFeedback();
     if ((mode === 'intervals' || mode === 'flowtime') && phase !== 'focus') {
+      recordBreak(focus.durationMs, breakStartedAt ?? (Date.now() - focus.durationMs));
+      setBreakStartedAt(null);
       setPhase('focus'); setFocus(resetFocus(minutes * 60_000)); return;
     }
     recordSession(focus.durationMs, mode === 'flowtime' ? 'flowtime' : 'focus',
@@ -240,7 +251,7 @@ export default function App() {
       setFocus(resetFocus(breakLength * 60_000));
     } else setFocus(resetFocus(minutes * 60_000));
   }, [focus.status, focus.endsAt, focus.durationMs, left, mode, phase, minutes,
-    completedRounds, longBreakEvery, shortBreakMinutes, longBreakMinutes, sessionStartedAt]);
+    completedRounds, longBreakEvery, shortBreakMinutes, longBreakMinutes, sessionStartedAt, breakStartedAt]);
 
   useEffect(() => {
     if (!prefs.keepAwake || !anyClockRunning || !('wakeLock' in navigator)) {
@@ -282,7 +293,8 @@ export default function App() {
       setFocus(pauseFocus(focus, timestamp)); void cancelTimerNotification();
     } else {
       const next = startFocus(focus, timestamp); setFocus(next);
-      if (!sessionStartedAt) setSessionStartedAt(timestamp);
+      if (phase !== 'focus' && !breakStartedAt) setBreakStartedAt(timestamp);
+      if (phase === 'focus' && !sessionStartedAt) setSessionStartedAt(timestamp);
       void scheduleTimerNotification(timestamp + focus.remainingMs,
         phase === 'focus' ? 'Focus block complete' : 'Break finished',
         phase === 'focus' ? 'Your study block has ended.' : 'Your break is complete.');
@@ -331,13 +343,15 @@ export default function App() {
     setSessionStartedAt(null); setQuestions(0); setTask('');
   }
   function skipBreak() {
+    const elapsed = Math.max(0, focus.durationMs - left);
+    recordBreak(elapsed, breakStartedAt ?? (Date.now() - elapsed));
+    setBreakStartedAt(null);
     void cancelTimerNotification(); setPhase('focus'); setFocus(resetFocus(minutes * 60_000)); setSessionStartedAt(null);
   }
   function extendBreak() {
     if (phase === 'focus') return;
     const nextRemaining = left + 5 * 60_000;
-    const next = resetFocus(nextRemaining);
-    setFocus(timerRunning ? startFocus(next, Date.now()) : next);
+    setFocus({ ...focus, durationMs: focus.durationMs + 5 * 60_000, remainingMs: nextRemaining, endsAt: timerRunning ? Date.now() + nextRemaining : null });
     if (timerRunning) void scheduleTimerNotification(Date.now() + nextRemaining, 'Break finished', 'Your extended break is complete.');
   }
   function beginFlowBreak() {
@@ -346,7 +360,7 @@ export default function App() {
     recordSession(elapsed, 'flowtime', sessionStartedAt ?? Date.now() - elapsed);
     setStopwatch({ running: false, elapsed: 0, startedAt: 0 });
     const rest = Math.min(20, Math.max(5, Math.round(elapsed / 300_000))) * 60_000;
-    setPhase('shortBreak'); setFocus(resetFocus(rest)); setSessionStartedAt(null);
+    setPhase('shortBreak'); setFocus(resetFocus(rest)); setSessionStartedAt(null); setBreakStartedAt(null);
   }
   function addSubject() {
     const name = newSubject.trim().slice(0, 32);
@@ -392,7 +406,7 @@ export default function App() {
     }
   }
   function exportData() {
-    const data = { version: 2, exportedAt: new Date().toISOString(), sessions, schedule, subjects, prefs };
+    const data = { version: 2, exportedAt: new Date().toISOString(), sessions, breakLogs, schedule, subjects, prefs };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); const link = document.createElement('a');
     link.href = url; link.download = 'target-clock-backup-' + asDateInput(now) + '.json'; link.click(); URL.revokeObjectURL(url);
@@ -402,10 +416,10 @@ export default function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const data = JSON.parse(String(reader.result)) as Partial<{ sessions: Session[]; schedule: ScheduleBlock[]; subjects: string[]; prefs: Preferences }>;
+        const data = JSON.parse(String(reader.result)) as Partial<{ sessions: Session[]; breakLogs: BreakLog[]; schedule: ScheduleBlock[]; subjects: string[]; prefs: Preferences }>;
         if (!Array.isArray(data.sessions) || !Array.isArray(data.schedule) || !Array.isArray(data.subjects)) throw new Error('Invalid backup');
         if (!window.confirm('Replace this device saved clock history and schedule with this backup?')) return;
-        setSessions(data.sessions); setSchedule(data.schedule); setSubjects(data.subjects);
+        setSessions(data.sessions); setBreakLogs(Array.isArray(data.breakLogs) ? data.breakLogs : []); setSchedule(data.schedule); setSubjects(data.subjects);
         if (data.prefs) setPrefs({ ...DEFAULT_PREFS, ...data.prefs });
       } catch { window.alert('This file is not a valid Target clock backup.'); }
     };
@@ -423,6 +437,10 @@ export default function App() {
       const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
       setPrefs(old => ({ ...old, notifications: permission === 'granted' }));
     }
+  }
+  async function requestExactAlarms() {
+    if (!Capacitor.isNativePlatform()) return;
+    try { await LocalNotifications.changeExactNotificationSetting(); } catch { /* device settings may be unavailable */ }
   }
   async function toggleFullscreen() {
     try {
@@ -457,6 +475,7 @@ export default function App() {
   const maxDayDuration = Math.max(1, ...dayBars.map(item => item.duration));
   const plannedMs = schedule.filter(item => !item.skipped && item.startsAt >= rangeStart && item.startsAt <= now).reduce((sum,item)=>sum+item.durationMinutes*60_000,0);
   const averageMs = insightSessions.length ? insightTotal / insightSessions.length : 0;
+  const breakTotal = breakLogs.filter(item => item.startedAt >= rangeStart).reduce((sum, item) => sum + item.durationMs, 0);
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -584,7 +603,7 @@ export default function App() {
         <div className="welcome-row"><div className="page-title-group"><button className="back-btn" onClick={goBack}><ArrowLeft size={17}/><span>Back</span></button><div><div className="eyebrow">YOUR RECORDED TIME</div><h1>Insights</h1></div></div><button className="secondary" onClick={exportData}><Download size={15}/> Export</button></div>
         <div className="range-switch"><button className={insightRange==='today'?'selected':''} onClick={()=>setInsightRange('today')}>Today</button><button className={insightRange==='week'?'selected':''} onClick={()=>setInsightRange('week')}>7 days</button><button className={insightRange==='month'?'selected':''} onClick={()=>setInsightRange('month')}>30 days</button></div>
         <div className="stats-grid insights-stats"><div className="stat-card"><div className="stat-head"><span>FOCUS TIME</span><Clock3 size={16}/></div><strong>{formatDuration(insightTotal)}</strong><small>Recorded in range</small></div><div className="stat-card"><div className="stat-head"><span>SESSIONS</span><History size={16}/></div><strong>{insightSessions.length}</strong><small>Completed</small></div><div className="stat-card"><div className="stat-head"><span>QUESTIONS</span><Check size={16}/></div><strong>{insightSessions.reduce((sum,item)=>sum+item.questions,0)}</strong><small>Logged</small></div></div>
-        <div className="stats-grid insights-stats secondary-stats"><div className="stat-card"><div className="stat-head"><span>AVERAGE SESSION</span><Clock3 size={16}/></div><strong>{formatDuration(averageMs)}</strong><small>Per completed session</small></div><div className="stat-card"><div className="stat-head"><span>PLANNED TIME</span><CalendarDays size={16}/></div><strong>{formatDuration(plannedMs)}</strong><small>Blocks scheduled up to now</small></div><div className="stat-card"><div className="stat-head"><span>RECORDED ALL TIME</span><History size={16}/></div><strong>{formatDuration(totalStudy)}</strong><small>Saved study time</small></div></div>
+        <div className="stats-grid insights-stats secondary-stats"><div className="stat-card"><div className="stat-head"><span>AVERAGE SESSION</span><Clock3 size={16}/></div><strong>{formatDuration(averageMs)}</strong><small>Per completed session</small></div><div className="stat-card"><div className="stat-head"><span>BREAK TIME</span><Clock3 size={16}/></div><strong>{formatDuration(breakTotal)}</strong><small>Recorded in range</small></div><div className="stat-card"><div className="stat-head"><span>PLANNED TIME</span><CalendarDays size={16}/></div><strong>{formatDuration(plannedMs)}</strong><small>Blocks scheduled up to now</small></div></div>
         <div className="insights-grid"><div className="panel"><div className="panel-title">FOCUS TIME BY DAY <BarChart3 size={16}/></div><div className={'day-chart '+(insightRange==='month'?'month-chart':'')}>{dayBars.map((item,index)=><div className="day-column" key={item.label+'-'+index}><div className="day-bar-track"><div className="day-bar" style={{height:(item.duration?Math.max(3,item.duration/maxDayDuration*100):0)+'%'}}/></div><small>{item.label}</small></div>)}</div></div>
           <div className="panel"><div className="panel-title">TIME BY SUBJECT <Clock3 size={16}/></div>{subjectTotals.length===0?<div className="empty-inline">No subject time recorded in this range.</div>:<div className="subject-breakdown">{subjectTotals.map(item=><div className="subject-total" key={item.name}><div><b>{item.name}</b><small>{formatDuration(item.duration)}</small></div><div className="subject-track"><span style={{width:(item.duration/maxSubjectDuration*100)+'%'}}/></div></div>)}</div>}</div>
         </div>
@@ -612,6 +631,7 @@ export default function App() {
           <label className="setting-check"><input type="checkbox" checked={prefs.notifications} onChange={event=>void toggleNotifications(event.target.checked)}/> Background notifications</label>
         </div>
         <div className="settings-info"><CircleHelp size={16}/> Android can schedule timer and study-block alerts while Target is in the background. Web/PWA alerts depend on browser support and may not fire after the app is closed. Timers use absolute deadlines and recover after app restarts.</div>
+        {Capacitor.isNativePlatform() && <button className="secondary exact-alarm-button" onClick={()=>void requestExactAlarms()}>Allow precise scheduled alarms in Android settings</button>}
         <div className="subject-manager"><div className="panel-title">YOUR SUBJECTS <Plus size={15}/></div><div className="subject-chips">{subjects.map(item=><span className="subject-chip" key={item}>{item}{!DEFAULT_SUBJECTS.includes(item)&&<button aria-label={'Remove '+item} onClick={()=>setSubjects(old=>old.filter(s=>s!==item))}><X size={12}/></button>}</span>)}</div><div className="custom-duration-row"><input aria-label="New subject" value={newSubject} maxLength={32} onChange={event=>setNewSubject(event.target.value)} placeholder="Add a subject"/><button className="apply-duration" onClick={addSubject}>Add</button></div></div>
         <div className="data-controls"><button className="secondary" onClick={exportData}><Download size={15}/> Export backup</button><button className="secondary" onClick={()=>restoreInputRef.current?.click()}>Restore backup</button><input ref={restoreInputRef} type="file" accept="application/json,.json" hidden onChange={event=>restoreData(event.target.files?.[0])}/></div>
         <button className="primary full" onClick={()=>setShowSettings(false)}>Done</button>
