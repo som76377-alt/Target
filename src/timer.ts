@@ -5,6 +5,13 @@ export type FocusState = {
   endsAt: number | null;
 };
 
+export type IntervalPhase = 'focus' | 'shortBreak' | 'longBreak';
+
+export type IntervalAdvance = {
+  phase: IntervalPhase;
+  completedFocusRounds: number;
+};
+
 export function remainingAt(state: FocusState, now: number): number {
   if (state.status !== 'running' || state.endsAt === null) return Math.max(0, state.remainingMs);
   return Math.max(0, state.endsAt - now);
@@ -22,6 +29,21 @@ export function pauseFocus(state: FocusState, now: number): FocusState {
 
 export function resetFocus(durationMs: number): FocusState {
   return { status: 'idle', durationMs, remainingMs: durationMs, endsAt: null };
+}
+
+/** Advance a guided study cycle without automatically starting the next block. */
+export function advanceInterval(
+  phase: IntervalPhase,
+  completedFocusRounds: number,
+  longBreakEvery = 4
+): IntervalAdvance {
+  if (phase !== 'focus') return { phase: 'focus', completedFocusRounds };
+  const nextCount = Math.max(0, completedFocusRounds) + 1;
+  const interval = Math.max(1, Math.floor(longBreakEvery));
+  return {
+    phase: nextCount % interval === 0 ? 'longBreak' : 'shortBreak',
+    completedFocusRounds: nextCount
+  };
 }
 
 export function formatDuration(ms: number): string {
