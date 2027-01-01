@@ -33,7 +33,7 @@ describe('clock navigation', () => {
         state: { targetTab: 'home' }
       }));
     });
-    expect(screen.getByRole('heading', { name: 'Clock' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Home' })).toBeInTheDocument();
   });
 
   it('exposes timer, interval, flowtime, and stopwatch modes', () => {
