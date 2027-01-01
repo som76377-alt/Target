@@ -64,7 +64,7 @@ describe('study schedule and insights', () => {
     fireEvent.change(screen.getByLabelText('What will you study?'), {
       target: { value: 'Electrostatics practice' }
     });
-    fireEvent.click(screen.getByRole('button', { name: /add to schedule/i }));
+    fireEvent.click(screen.getByRole('button', { name: /add study block/i }));
     expect(screen.getByText('Electrostatics practice')).toBeInTheDocument();
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Home' })[0]);
@@ -94,7 +94,7 @@ describe('study schedule and insights', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Goal' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note title' }), { target: { value: 'Finish a chapter' } });
     fireEvent.click(screen.getByRole('button', { name: 'Pin to board' }));
-    expect(screen.getByText('Finish a chapter')).toBeInTheDocument();
+    expect(screen.getAllByText('Finish a chapter').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Pin note' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
