@@ -519,12 +519,13 @@ export default function App() {
   return <div className="app-shell">
     <aside className="sidebar">
       <button className="brand" onClick={() => navigate('home')} aria-label="Go to clock home"><span className="brand-mark"><TargetIcon size={21}/></span><span>target</span></button>
-      <div className="side-label">CLOCK</div>
+      <div className="side-label">YOUR STUDY SPACE</div>
       <nav className="desktop-nav" aria-label="Main navigation">
-        <button className={tab === 'home' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('home')}><Clock3 size={18}/>Clock</button>
-        <button className={tab === 'clock' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('clock')}><Timer size={18}/>Study timer</button>
-        <button className={tab === 'planner' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('planner')}><CalendarDays size={18}/>Schedule</button>
-        <button className={tab === 'home' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('insights')}><BarChart3 size={18}/>Insights</button>
+        <button className={tab === 'home' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('home')}><House size={18}/>Home</button>
+        <button className={tab === 'planner' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('planner')}><CalendarDays size={18}/>Planner</button>
+        <button className={tab === 'clock' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('clock')}><Timer size={18}/>Clock</button>
+        <button className={tab === 'syllabus' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('syllabus')}><BookOpen size={18}/>Syllabus</button>
+        <button className={tab === 'practice' ? 'nav-item active' : 'nav-item'} onClick={() => navigate('practice')}><BrainCircuit size={18}/>Practice</button>
       </nav>
       <div className="sidebar-bottom"><span className="offline-dot"/>Offline ready</div>
     </aside>
@@ -551,7 +552,7 @@ export default function App() {
           <button className="tool-card" onClick={() => { switchMode('flowtime'); navigate('clock'); }}><span className="tool-icon blue"><Zap size={21}/></span><span><b>Flowtime</b><small>Study at your own pace</small></span><ArrowRight size={17}/></button>
           <button className="tool-card" onClick={() => { switchMode('stopwatch'); navigate('clock'); }}><span className="tool-icon blue"><AlarmClock size={21}/></span><span><b>Stopwatch</b><small>Measure open-ended study time</small></span><ArrowRight size={17}/></button>
         </div>
-        <div className="section-heading recent-heading"><div><div className="eyebrow">RECENT ACTIVITY</div><h2>Latest sessions</h2></div><button className="text-btn" onClick={() => navigate('insights')}>View insights <ArrowRight size={14}/></button></div>
+        <div className="section-heading recent-heading"><div><div className="eyebrow">RECENT ACTIVITY</div><h2>Latest sessions</h2></div><button className="text-btn" onClick={() => navigate('home')}>View insights <ArrowRight size={14}/></button></div>
         {sessions.length === 0 ? <div className="empty-state"><History size={22}/><span>No sessions recorded yet</span></div> : <SessionList sessions={sessions.slice(0, 3)} onDelete={id => setSessions(old => old.filter(item => item.id !== id))}/>}
       </section>}
 
@@ -609,7 +610,7 @@ export default function App() {
                 <div className="custom-duration"><label className="field-label" htmlFor="custom-minutes">Custom minutes (1–180)</label><div className="custom-duration-row"><input id="custom-minutes" type="number" min="1" max="180" value={customMinutes} disabled={anyClockRunning||focus.status==='paused'} onChange={event=>setCustomMinutes(event.target.value)}/><button className="apply-duration" disabled={anyClockRunning||focus.status==='paused'} onClick={applyCustomDuration}>Apply</button></div></div>
               </>}
             </div>}
-            <div className="panel quick-panel"><button className="quick-row" onClick={()=>navigate('planner')}><CalendarDays size={17}/> Today's planner <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>navigate('insights')}><BarChart3 size={17}/> Study insights <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>setShowSettings(true)}><Settings2 size={17}/> Clock preferences <ArrowRight size={15}/></button></div>
+            <div className="panel quick-panel"><button className="quick-row" onClick={()=>navigate('planner')}><CalendarDays size={17}/> Today's planner <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>navigate('home')><BarChart3 size={17}/> Study insights <ArrowRight size={15}/></button><button className="quick-row" onClick={()=>setShowSettings(true)}><Settings2 size={17}/> Clock preferences <ArrowRight size={15}/></button></div>
           </div>
         </div>
       </section>}
@@ -677,13 +678,16 @@ export default function App() {
     </main>
 
     <nav className="mobile-nav" aria-label="Main navigation">
-      <button className={tab==='overview'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('home')}><Clock3 size={19}/><span>Clock</span></button>
-      <button className={tab==='focus'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('clock')}><Timer size={19}/><span>Timer</span></button>
-      <button className={tab==='schedule'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('planner')}><CalendarDays size={19}/><span>Schedule</span></button>
-      <button className={tab==='insights'?'mobile-nav-item active':'mobile-nav-item'} onClick={()=>navigate('insights')}><BarChart3 size={19}/><span>Insights</span></button>
-    </nav>
-
-    {showSettings&&<div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setShowSettings(false);}}>
+      <div className="nav-side nav-left">
+        <button className={tab==='home'?'mobile-nav-item active':'mobile-nav-item'} aria-current={tab==='home'?'page':undefined} onClick={()=>navigate('home')}><House size={20}/><span>Home</span></button>
+        <button className={tab==='planner'?'mobile-nav-item active':'mobile-nav-item'} aria-current={tab==='planner'?'page':undefined} onClick={()=>navigate('planner')}><CalendarDays size={20}/><span>Planner</span></button>
+      </div>
+      <button className={tab==='clock'?'nav-clock active':'nav-clock'} aria-label="Open study clock" aria-current={tab==='clock'?'page':undefined} onClick={()=>navigate('clock')}><span className="nav-clock-orbit"><Timer size={25}/></span><span>Clock</span></button>
+      <div className="nav-side nav-right">
+        <button className={tab==='syllabus'?'mobile-nav-item active':'mobile-nav-item'} aria-current={tab==='syllabus'?'page':undefined} onClick={()=>navigate('syllabus')}><BookOpen size={20}/><span>Syllabus</span></button>
+        <button className={tab==='practice'?'mobile-nav-item active':'mobile-nav-item'} aria-current={tab==='practice'?'page':undefined} onClick={()=>navigate('practice')}><BrainCircuit size={20}/><span>Practice</span></button>
+      </div>
+    </nav>    {showSettings&&<div className="modal-backdrop" onMouseDown={event=>{if(event.target===event.currentTarget)setShowSettings(false);}}>
       <div className="settings-modal settings-wide" role="dialog" aria-modal="true" aria-labelledby="settings-title">
         <div className="modal-head"><h2 id="settings-title">Clock preferences</h2><button className="icon-btn" onClick={()=>setShowSettings(false)} aria-label="Close settings"><X size={19}/></button></div>
         <div className="settings-grid">
