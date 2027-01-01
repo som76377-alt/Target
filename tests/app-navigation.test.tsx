@@ -53,9 +53,9 @@ describe('clock navigation', () => {
 });
 
 describe('study schedule and insights', () => {
-  it('creates an offline study block and opens insights', () => {
+  it('creates an offline study block and keeps insights on home', () => {
     render(<App />);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Schedule' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Planner' })[0]);
     expect(screen.getByRole('heading', { name: 'Schedule' })).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('What will you study?'), {
@@ -64,7 +64,7 @@ describe('study schedule and insights', () => {
     fireEvent.click(screen.getByRole('button', { name: /add to schedule/i }));
     expect(screen.getByText('Electrostatics practice')).toBeInTheDocument();
 
-    fireEvent.click(screen.getAllByRole('button', { name: 'Insights' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Study insights' })[0]);
     expect(screen.getByRole('heading', { name: 'Insights' })).toBeInTheDocument();
     expect(screen.getByText('DAILY FOCUS TREND')).toBeInTheDocument();
     expect(screen.getByText('MONTHLY STUDY ACTIVITY')).toBeInTheDocument();
