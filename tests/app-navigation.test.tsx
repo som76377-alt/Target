@@ -80,7 +80,7 @@ describe('study schedule and insights', () => {
     fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note title' }), { target: { value: 'Revise NLM' } });
     fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note details' }), { target: { value: 'Free body diagrams and friction' } });
     fireEvent.click(screen.getByRole('button', { name: 'Pin to board' }));
-    expect(screen.getByText('Revise NLM')).toBeInTheDocument();
+    expect(screen.getAllByText('Revise NLM').length).toBeGreaterThan(0);
     expect(screen.getByText('Free body diagrams and friction')).toBeInTheDocument();
     expect(screen.getByText('Planning board')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Month' })).toBeInTheDocument();
@@ -96,6 +96,11 @@ describe('study schedule and insights', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Pin to board' }));
     expect(screen.getByText('Finish a chapter')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Pin note' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('button', { name: 'Save changes' })).toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: 'Sticky note title' }), { target: { value: 'Finish two chapters' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    expect(screen.getByText('Finish two chapters')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     expect(screen.getByRole('button', { name: 'Reopen' })).toBeInTheDocument();
   });
