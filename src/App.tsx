@@ -392,7 +392,7 @@ export default function App() {
   }
   function startBlock(item: ScheduleBlock) {
     setSubject(item.subject); setTask(item.title); setPreset(Math.min(180, item.durationMinutes));
-    setMode('timer'); setTab('focus');
+    setMode('timer'); setTab('clock');
     window.history.pushState({ targetTab: 'clock' }, '', window.location.pathname + window.location.search + '#clock');
     historyDepth.current += 1;
   }
@@ -552,7 +552,7 @@ export default function App() {
           <button className="tool-card" onClick={() => { switchMode('flowtime'); navigate('clock'); }}><span className="tool-icon blue"><Zap size={21}/></span><span><b>Flowtime</b><small>Study at your own pace</small></span><ArrowRight size={17}/></button>
           <button className="tool-card" onClick={() => { switchMode('stopwatch'); navigate('clock'); }}><span className="tool-icon blue"><AlarmClock size={21}/></span><span><b>Stopwatch</b><small>Measure open-ended study time</small></span><ArrowRight size={17}/></button>
         </div>
-        <div className="section-heading recent-heading"><div><div className="eyebrow">RECENT ACTIVITY</div><h2>Latest sessions</h2></div><button className="text-btn" onClick={() => navigate('home')}>View insights <ArrowRight size={14}/></button></div>
+        <div className="section-heading recent-heading"><div><div className="eyebrow">RECENT ACTIVITY</div><h2>Latest sessions</h2></div><span className="count-pill">Progress below</span></div>
         {sessions.length === 0 ? <div className="empty-state"><History size={22}/><span>No sessions recorded yet</span></div> : <SessionList sessions={sessions.slice(0, 3)} onDelete={id => setSessions(old => old.filter(item => item.id !== id))}/>}
       </section>}
 
