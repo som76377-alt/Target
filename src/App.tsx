@@ -460,7 +460,7 @@ export default function App() {
     : mode === 'intervals' && phase !== 'focus' ? 'Start break' : 'Start focus';
   const period = getStudyPeriod(now, insightRange);
   const { start: periodStart, end: periodEnd, previousStart, previousEnd, dayCount } = period;
-  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);
+  const todayStart = new Date(now); todayStart.setHours(0, 0, 0, 0);\n  const todayStartMs = todayStart.getTime();
   const monthStartDate = new Date(now); monthStartDate.setDate(1); monthStartDate.setHours(0, 0, 0, 0);
   const insightSessions = sessions.filter(item => item.startedAt >= periodStart && item.startedAt < periodEnd);
   const previousSessions = sessions.filter(item => item.startedAt >= previousStart && item.startedAt < previousEnd);
@@ -479,11 +479,9 @@ export default function App() {
     return subjectColors[index % subjectColors.length] + ' ' + start + '% ' + donutCursor + '%';
   });
   const subjectDonut = subjectTotals.length ? 'conic-gradient(' + donutStops.join(',') + ')' : 'conic-gradient(#343b30 0% 100%)';
-  const dayCount = insightRange === 'today' ? 1 : insightRange === 'week' ? 7
-    : new Date(monthStartDate.getFullYear(), monthStartDate.getMonth() + 1, 0).getDate();
   const dayBars = Array.from({ length: dayCount }, (_, index) => {
     const day = new Date(periodStart); day.setDate(day.getDate() + index);
-    const start = day.getTime(), end = start + 86400_000;
+    const start = day.getTime(); const nextDay = new Date(day); nextDay.setDate(nextDay.getDate() + 1); const end = nextDay.getTime();
     return { key: asDateInput(start), label: insightRange === 'month' ? String(day.getDate()) : day.toLocaleDateString(undefined, { weekday: 'short' }),
       duration: insightSessions.filter(item => item.startedAt >= start && item.startedAt < end).reduce((sum, item) => sum + item.durationMs, 0) };
   });
@@ -510,7 +508,7 @@ export default function App() {
   const { current: currentStreak, best: bestStreak } = getStudyStreaks(sessions, now);
   const weekdayTotals = Array.from({ length: 7 }, (_, weekday) => {
     let total = 0;
-    sessions.forEach(item => { const date = new Date(item.startedAt); if (date.getDay() === weekday && item.startedAt >= todayStart - 56 * 86400_000 && item.startedAt < periodEnd) total += item.durationMs; });
+    sessions.forEach(item => { const date = new Date(item.startedAt); if (date.getDay() === weekday && item.startedAt >= todayStartMs - 56 * 86400_000 && item.startedAt < periodEnd) total += item.durationMs; });
     return { label: new Date(2024, 0, 7 + weekday).toLocaleDateString(undefined, { weekday: 'short' }), duration: total / 8 };
   });
   const maxWeekday = Math.max(1, ...weekdayTotals.map(item => item.duration));
