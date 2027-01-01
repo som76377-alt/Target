@@ -66,6 +66,9 @@ describe('study schedule and insights', () => {
 
     fireEvent.click(screen.getAllByRole('button', { name: 'Insights' })[0]);
     expect(screen.getByRole('heading', { name: 'Insights' })).toBeInTheDocument();
-    expect(screen.getByText('FOCUS TIME BY DAY')).toBeInTheDocument();
+    expect(screen.getByText('DAILY FOCUS TREND')).toBeInTheDocument();
+    expect(screen.getByText('MONTHLY STUDY ACTIVITY')).toBeInTheDocument();
+    expect(screen.getByText('SUBJECT DISTRIBUTION')).toBeInTheDocument();
+    expect(screen.getByText('WEEKLY RHYTHM')).toBeInTheDocument();
   });
 });
