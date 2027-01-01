@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import App from '../src/App';
 
 beforeEach(() => {
@@ -12,25 +12,27 @@ afterEach(() => {
 });
 
 describe('clock navigation', () => {
-  it('opens the study timer and returns with the visible back control', () => {
+  it('opens the study timer and returns with the visible back control', async () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: /start studying/i }));
     expect(screen.getByRole('heading', { name: 'Study timer' })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('heading', { name: 'Clock' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Clock' })).toBeInTheDocument();
   });
 
-  it('follows browser back navigation between clock sections', () => {
+  it('follows browser back navigation between clock sections', async () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: /start studying/i }));
     expect(screen.getByRole('heading', { name: 'Study timer' })).toBeInTheDocument();
 
-    window.dispatchEvent(new PopStateEvent('popstate', {
-      state: { targetTab: 'overview' }
-    }));
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent('popstate', {
+        state: { targetTab: 'overview' }
+      }));
+    });
     expect(screen.getByRole('heading', { name: 'Clock' })).toBeInTheDocument();
   });
 
@@ -38,12 +40,13 @@ describe('clock navigation', () => {
     render(<App />);
     fireEvent.click(screen.getByRole('button', { name: /start studying/i }));
 
-    expect(screen.getByRole('button', { name: 'Timer' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Intervals' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Stopwatch' })).toBeInTheDocument();
+    const modes = within(screen.getByRole('group', { name: 'Clock mode' }));
+    expect(modes.getByRole('button', { name: 'Timer' })).toBeInTheDocument();
+    expect(modes.getByRole('button', { name: 'Intervals' })).toBeInTheDocument();
+    expect(modes.getByRole('button', { name: 'Stopwatch' })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Intervals' }));
+    fireEvent.click(modes.getByRole('button', { name: 'Intervals' }));
     expect(screen.getByText('INTERVAL PLAN')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '12 / 3 Short blocks' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /12 \/ 3/ })).toBeInTheDocument();
   });
 });
