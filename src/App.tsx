@@ -494,10 +494,9 @@ export default function App() {
     ...Array.from({ length: monthStartDate.getDay() }, () => null),
     ...monthDays.map(item => ({ ...item, level: item.duration === 0 ? 0 : Math.min(4, Math.ceil(item.duration / heatmapMax * 4)) }))
   ];
-  const selectedDayKey = selectedHeatmapDate && monthDays.some(item => item.key === selectedHeatmapDate)
-    ? selectedHeatmapDate : asDateInput(now);
-  const selectedDay = monthDays.find(item => item.key === selectedDayKey) ?? monthDays[monthDays.length - 1];
+  const selectedDayKey = selectedHeatmapDate ?? asDateInput(now);
   const selectedDaySessions = sessions.filter(item => asDateInput(item.startedAt) === selectedDayKey);
+  const selectedDayDuration = selectedDaySessions.reduce((sum, item) => sum + item.durationMs, 0);
   const plannedMs = schedule.filter(item => !item.skipped && item.startsAt >= periodStart && item.startsAt < periodEnd)
     .reduce((sum, item) => sum + item.durationMinutes * 60_000, 0);
   const averageMs = insightSessions.length ? insightTotal / insightSessions.length : 0;
@@ -664,7 +663,7 @@ export default function App() {
           <div className="panel-title"><span>MONTHLY STUDY ACTIVITY</span><CalendarDays size={16}/></div>
           <div className="heatmap-heading"><div><strong>{monthStartDate.toLocaleDateString(undefined,{month:'long',year:'numeric'})}</strong><small>{monthDays.filter(item=>item.duration>0).length} days with study recorded</small></div><div className="heatmap-legend"><span>Less</span>{[0,1,2,3,4].map(level=><i key={level} className={'heat-cell level-'+level} />)}<span>More</span></div></div>
           <div className="heatmap-grid">{['Sun','Mon','Tue','Wed','Thu','Fri','Sat'].map(day=><span className="heatmap-weekday" key={day}>{day}</span>)}{calendarCells.map((item,index)=>item?<button key={item.key} className={'heat-cell level-'+item.level+(selectedDayKey===item.key?' selected':'')} title={item.key+' · '+formatDuration(item.duration)} aria-label={item.key+', '+formatDuration(item.duration)} onClick={()=>setSelectedHeatmapDate(item.key)}>{item.day}</button>:<span className="heat-cell empty" key={'blank-'+index}/>)}</div>
-          <div className="selected-day-detail"><div><span className="eyebrow">SELECTED DAY</span><strong>{new Date(selectedDayKey+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</strong><small>{selectedDaySessions.length} sessions · {selectedDaySessions.reduce((sum,item)=>sum+item.questions,0)} questions</small></div><strong>{formatDuration(selectedDay.duration)}</strong></div>
+          <div className="selected-day-detail"><div><span className="eyebrow">SELECTED DAY</span><strong>{new Date(selectedDayKey+'T12:00:00').toLocaleDateString(undefined,{weekday:'long',day:'numeric',month:'long'})}</strong><small>{selectedDaySessions.length} sessions · {selectedDaySessions.reduce((sum,item)=>sum+item.questions,0)} questions</small></div><strong>{formatDuration(selectedDayDuration)}</strong></div>
           {selectedDaySessions.length>0&&<div className="heatmap-sessions">{selectedDaySessions.map(item=><div key={item.id}><span>{item.subject}{item.task?' · '+item.task:''}</span><b>{formatDuration(item.durationMs)}</b></div>)}</div>}
         </div>
         <div className="insights-grid lower-insights">
