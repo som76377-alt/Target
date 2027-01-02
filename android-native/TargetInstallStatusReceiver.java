@@ -7,7 +7,7 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageInstaller;
 import android.os.Build;
 
-/** Receives PackageInstaller session progress and launches Android's required confirmation UI. */
+/** Handles installer results and clears stale success state after package replacement. */
 public final class TargetInstallStatusReceiver extends BroadcastReceiver {
     public static final String ACTION_SESSION_STATUS = "com.target.study.UPDATE_SESSION_STATUS";
     public static final String ACTION_INSTALL_RESULT = "com.target.study.UPDATE_INSTALL_RESULT";
@@ -15,8 +15,12 @@ public final class TargetInstallStatusReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(intent.getAction())) {
+            context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE).edit().clear().apply();
+            return;
+        }
 
+        int status = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent confirmation;
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
