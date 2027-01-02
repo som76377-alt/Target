@@ -66,7 +66,7 @@ jobs:
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           text = manifest.read_text()
           if "android.permission.REQUEST_INSTALL_PACKAGES" not in text:
-              text = text.replace("<application", '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\\n    <application', 1)
+              text = text.replace("<application", '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application', 1)
           provider = """        <provider
                       android:name="androidx.core.content.FileProvider"
                       android:authorities="${applicationId}.targetupdates"
@@ -77,13 +77,13 @@ jobs:
                           android:resource="@xml/target_update_paths" />
                   </provider>"""
           if "targetupdates" not in text:
-              text = text.replace("</application>", provider + "\\n    </application>", 1)
+              text = text.replace("</application>", provider + "\n    </application>", 1)
           manifest.write_text(text)
           main = Path("android/app/src/main/java/com/target/study/MainActivity.java")
           source = main.read_text()
           if "TargetUpdaterPlugin" not in source:
-              source = source.replace("import com.getcapacitor.BridgeActivity;", "import com.getcapacitor.BridgeActivity;\\nimport android.os.Bundle;")
-              source = source.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\\n    @Override public void onCreate(Bundle savedInstanceState) {\\n        registerPlugin(TargetUpdaterPlugin.class);\\n        super.onCreate(savedInstanceState);\\n    }")
+              source = source.replace("import com.getcapacitor.BridgeActivity;", "import com.getcapacitor.BridgeActivity;\nimport android.os.Bundle;")
+              source = source.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\n    @Override public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(TargetUpdaterPlugin.class);\n        super.onCreate(savedInstanceState);\n    }")
               main.write_text(source)
           PY
 
