@@ -16,6 +16,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -30,14 +31,17 @@ import java.util.zip.ZipInputStream;
 
 @CapacitorPlugin(name = "TargetUpdater")
 public class TargetUpdaterPlugin extends Plugin {
+    private static final String UPDATE_URL =
+            "https://github.com/som76377-alt/Target/releases/download/target-latest/Target-latest.zip";
+    private static final String APK_MIME = "application/vnd.android.package-archive";
+    private static final int MAX_DOWNLOAD_ATTEMPTS = 10;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
     @PluginMethod
     public void installFromUrl(PluginCall call) {
         String url = call.getString("url");
         String expected = call.getString("sha256");
-        if (url == null || !url.equals("https://github.com/som76377-alt/Target/releases/download/target-latest/Target-latest.zip") ||
-                expected == null || !expected.matches("(?i)[0-9a-f]{64}")) {
+        if (!UPDATE_URL.equals(url) || expected == null || !expected.matches("(?i)[0-9a-f]{64}")) {
             call.reject("The update download details are invalid.");
             return;
         }
@@ -55,64 +59,148 @@ public class TargetUpdaterPlugin extends Plugin {
     }
 
     private void downloadAndLaunch(PluginCall call, String url, String expected) {
-        File zip = new File(getContext().getCacheDir(), "target-update.zip");
-        File apk = new File(getContext().getCacheDir(), "target-update.apk");
+        File cache = getContext().getCacheDir();
+        File zip = new File(cache, "target-update.zip");
+        File partial = new File(cache, "target-update.zip.part");
+        File apk = new File(cache, "target-update.apk");
         HttpURLConnection connection = null;
         try {
-            connection = (HttpURLConnection) new URL(url).openConnection();
-            connection.setConnectTimeout(20000);
-            connection.setReadTimeout(60000);
-            connection.setInstanceFollowRedirects(true);
-            connection.setRequestProperty("Accept", "application/vnd.github+json");
-            connection.connect();
-            if (connection.getResponseCode() != 200) throw new Exception("GitHub download failed (" + connection.getResponseCode() + ").");
-            try (InputStream in = connection.getInputStream(); FileOutputStream out = new FileOutputStream(zip)) {
-                byte[] buffer = new byte[64 * 1024]; int count;
-                while ((count = in.read(buffer)) != -1) out.write(buffer, 0, count);
-                out.getFD().sync();
-            }
-            if (!expected.equals(sha256(zip))) throw new Exception("Update verification failed. The APK was not opened.");
-            boolean found = false;
-            try (ZipInputStream input = new ZipInputStream(new FileInputStream(zip))) {
-                ZipEntry entry;
-                while ((entry = input.getNextEntry()) != null) {
-                    if (!entry.isDirectory() && entry.getName().matches("(?i)(?:.*/)?app-debug\\.apk")) {
-                        try (FileOutputStream out = new FileOutputStream(apk)) {
-                            byte[] buffer = new byte[64 * 1024]; int count;
-                            while ((count = input.read(buffer)) != -1) out.write(buffer, 0, count);
-                            out.getFD().sync();
-                        }
-                        found = true; break;
-                    }
-                }
-            }
-            if (!found || apk.length() < 100000) throw new Exception("The downloaded GitHub artifact did not contain a valid APK.");
+            downloadVerifiedPackage(url, expected, partial, zip);
+            extractApk(zip, apk);
             validateUpdateApk(apk);
-            Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".targetupdates", apk);
+
+            Uri uri = FileProvider.getUriForFile(getContext(),
+                    getContext().getPackageName() + ".targetupdates", apk);
             Intent install = new Intent(Intent.ACTION_INSTALL_PACKAGE);
-            install.setData(uri);
+            // Android's package installer needs the APK MIME type as well as the content URI.
+            install.setDataAndType(uri, APK_MIME);
             install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
             getActivity().runOnUiThread(() -> {
                 try {
                     getActivity().startActivity(install);
-                    JSObject result = new JSObject(); result.put("status", "installer-opened"); call.resolve(result);
-                } catch (Exception error) { call.reject("Android could not open the package installer.", error); }
+                    JSObject result = new JSObject();
+                    result.put("status", "installer-opened");
+                    call.resolve(result);
+                } catch (Exception error) {
+                    call.reject("Android could not open the package installer.", error);
+                }
             });
         } catch (Exception error) {
             call.reject(error.getMessage() == null ? "Update download failed." : error.getMessage(), error);
         } finally {
             if (connection != null) connection.disconnect();
-            // Keep the verified APK cached until Android has consumed the content URI.
+            partial.delete();
             zip.delete();
+            // Keep the verified APK cached while Android reads its content URI.
         }
     }
 
+    /**
+     * A weak or temporarily absent connection is not treated as an immediate failure.
+     * Each retry starts a fresh, clean transfer; only a complete archive with the
+     * published SHA-256 is promoted to the installer input file.
+     */
+    private void downloadVerifiedPackage(String url, String expected, File partial, File zip) throws Exception {
+        Exception lastError = null;
+        long[] delaysMs = {3000L, 6000L, 12000L, 20000L, 30000L, 45000L, 60000L, 60000L, 60000L};
+        for (int attempt = 0; attempt < MAX_DOWNLOAD_ATTEMPTS; attempt++) {
+            HttpURLConnection connection = null;
+            partial.delete();
+            try {
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setConnectTimeout(30000);
+                connection.setReadTimeout(120000);
+                connection.setInstanceFollowRedirects(true);
+                connection.setUseCaches(false);
+                connection.setRequestProperty("Accept", "application/octet-stream");
+                connection.connect();
+                int status = connection.getResponseCode();
+                if (status == 408 || status == 429 || status >= 500) {
+                    throw new IOException("GitHub download temporarily unavailable (HTTP " + status + ").");
+                }
+                if (status != HttpURLConnection.HTTP_OK) {
+                    throw new Exception("GitHub rejected the update download (HTTP " + status + ").");
+                }
+
+                long expectedLength = connection.getContentLengthLong();
+                long received = 0;
+                try (InputStream in = connection.getInputStream();
+                     FileOutputStream out = new FileOutputStream(partial, false)) {
+                    byte[] buffer = new byte[64 * 1024];
+                    int count;
+                    while ((count = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, count);
+                        received += count;
+                    }
+                    out.flush();
+                    out.getFD().sync();
+                }
+                if (received < 1 || (expectedLength >= 0 && received != expectedLength)) {
+                    throw new IOException("The update download was incomplete (" + received + " of " + expectedLength + " bytes).");
+                }
+                if (!expected.equals(sha256(partial))) {
+                    throw new IOException("The downloaded update did not pass its SHA-256 check; retrying the transfer.");
+                }
+                if (zip.exists() && !zip.delete()) throw new IOException("Could not replace the cached update package.");
+                if (!partial.renameTo(zip)) throw new IOException("Could not finalize the verified update package.");
+                return;
+            } catch (Exception error) {
+                lastError = error;
+                partial.delete();
+                if (!(error instanceof IOException) || attempt == MAX_DOWNLOAD_ATTEMPTS - 1) break;
+                try {
+                    Thread.sleep(delaysMs[attempt]);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IOException("Update download was interrupted.", interrupted);
+                }
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+        }
+        throw new IOException("Could not download a complete verified update after " +
+                MAX_DOWNLOAD_ATTEMPTS + " attempts. Check your internet connection and tap retry. " +
+                (lastError == null ? "" : lastError.getMessage()), lastError);
+    }
+
+    private void extractApk(File zip, File apk) throws Exception {
+        File nextApk = new File(apk.getParentFile(), "target-update.apk.part");
+        nextApk.delete();
+        boolean found = false;
+        try (ZipInputStream input = new ZipInputStream(new FileInputStream(zip))) {
+            ZipEntry entry;
+            while ((entry = input.getNextEntry()) != null) {
+                if (!entry.isDirectory() && entry.getName().matches("(?i)(?:.*/)?app-debug\\.apk")) {
+                    try (FileOutputStream out = new FileOutputStream(nextApk, false)) {
+                        byte[] buffer = new byte[64 * 1024];
+                        int count;
+                        while ((count = input.read(buffer)) != -1) out.write(buffer, 0, count);
+                        out.flush();
+                        out.getFD().sync();
+                    }
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (!found || nextApk.length() < 100000) {
+            nextApk.delete();
+            throw new Exception("The downloaded GitHub artifact did not contain a complete APK.");
+        }
+        if (apk.exists() && !apk.delete()) {
+            nextApk.delete();
+            throw new Exception("Could not replace the cached APK.");
+        }
+        if (!nextApk.renameTo(apk)) {
+            nextApk.delete();
+            throw new Exception("Could not finalize the downloaded APK.");
+        }
+    }
 
     private void validateUpdateApk(File apk) throws Exception {
         PackageManager manager = getContext().getPackageManager();
         final int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
-                ? PackageManager.GET_SIGNING_CERTIFICATES
-                : PackageManager.GET_SIGNATURES;
+                ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
         PackageInfo candidate = manager.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
         if (candidate == null || candidate.packageName == null) {
             throw new Exception("Android could not parse the downloaded APK. The update was not opened.");
@@ -128,7 +216,8 @@ public class TargetUpdaterPlugin extends Plugin {
             throw new Exception("Android could not verify the APK signing certificate. The update was not opened.");
         }
         if (!candidateSigners.equals(installedSigners)) {
-            throw new Exception("This update is signed with a different certificate than the Target app installed on this device. This is the one-time signing-key migration: back up Target's data, uninstall the old copy, install the current signed Target APK, then restore your backup. Future updates can install normally.");
+            throw new Exception("This update is signed with a different certificate than the installed Target app. " +
+                    "Android will not allow an in-place update; install a build signed with the same key.");
         }
     }
 
@@ -159,7 +248,8 @@ public class TargetUpdaterPlugin extends Plugin {
     private String sha256(File file) throws Exception {
         MessageDigest digest = MessageDigest.getInstance("SHA-256");
         try (InputStream input = new FileInputStream(file)) {
-            byte[] buffer = new byte[64 * 1024]; int count;
+            byte[] buffer = new byte[64 * 1024];
+            int count;
             while ((count = input.read(buffer)) != -1) digest.update(buffer, 0, count);
         }
         StringBuilder value = new StringBuilder();
