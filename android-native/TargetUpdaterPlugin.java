@@ -256,8 +256,9 @@ public class TargetUpdaterPlugin extends Plugin {
         long installedVersion = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
                 ? installed.getLongVersionCode() : installed.versionCode;
         if (candidateVersion <= installedVersion) {
-            throw new Exception("This update is not newer than the installed app (Android version code " +
-                    candidateVersion + " vs " + installedVersion + "). The build pipeline must publish a higher version code.");
+            throw new Exception("This update is not newer than the installed app. Candidate Android version code: " +
+                    candidateVersion + "; installed Android version code: " + installedVersion +
+                    ". A valid update must have a higher version code.");
         }
         Set<String> candidateSigners = signerFingerprints(candidate);
         Set<String> installedSigners = signerFingerprints(installed);
@@ -265,8 +266,10 @@ public class TargetUpdaterPlugin extends Plugin {
             throw new Exception("Android could not verify the APK signing certificate. The update was not opened.");
         }
         if (!candidateSigners.equals(installedSigners)) {
-            throw new Exception("This update is signed with a different certificate than the installed Target app. " +
-                    "Android will not allow an in-place update; install a build signed with the same key.");
+            throw new Exception("Android cannot update this installation because its signing certificate differs. " +
+                    "Installed signer SHA-256: " + installedSigners + "; update signer SHA-256: " +
+                    candidateSigners + ". Android requires the same signing identity for an in-place update. " +
+                    "Back up Target data before performing the one-time signing-key migration.");
         }
     }
 
