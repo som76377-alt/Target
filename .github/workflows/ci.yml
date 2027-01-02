@@ -56,10 +56,47 @@ jobs:
       - name: Sync web assets into Android project
         run: npx cap sync android
 
+      - name: Set monotonic Android build version
+        env:
+          BUILD_NUMBER: \${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          build_number = int(os.environ["BUILD_NUMBER"])
+          app_version = json.loads(Path("package.json").read_text())["version"]
+          source, code_count = re.subn(
+              r"""(?m)^(\s*versionCode\s+)\d+(\s*)$""",
+              lambda match: f"{match.group(1)}{build_number}{match.group(2)}",
+              source,
+              count=1,
+          )
+          source, name_count = re.subn(
+              r"""(?m)^(\s*versionName\s+)(['"])[^'"]*\2(\s*)$""",
+              lambda match: f'{match.group(1)}"{app_version}+{build_number}"{match.group(3)}',
+              source,
+              count=1,
+          )
+          if code_count != 1 or name_count != 1:
+              raise SystemExit(
+                  f"Could not safely stamp Android version (versionCode matches={code_count}, "
+                  f"versionName matches={name_count})."
+              )
+          gradle.write_text(source)
+          print(f"Android versionCode={build_number}, versionName={app_version}+{build_number}")
+          PY
+
+
       - name: Install native updater plugin
         run: |
           mkdir -p android/app/src/main/java/com/target/study android/app/src/main/res/xml
           cp android-native/TargetUpdaterPlugin.java android/app/src/main/java/com/target/study/TargetUpdaterPlugin.java
+          cp android-native/TargetInstallStatusReceiver.java android/app/src/main/java/com/target/study/TargetInstallStatusReceiver.java
           cp android-native/target_update_paths.xml android/app/src/main/res/xml/target_update_paths.xml
           python3 - <<'PY'
           from pathlib import Path
@@ -78,6 +115,11 @@ jobs:
                   </provider>"""
           if "targetupdates" not in text:
               text = text.replace("</application>", provider + "\n    </application>", 1)
+          receiver = """        <receiver
+                      android:name="com.target.study.TargetInstallStatusReceiver"
+                      android:exported="false" />"""
+          if "TargetInstallStatusReceiver" not in text:
+              text = text.replace("</application>", receiver + "\n    </application>", 1)
           manifest.write_text(text)
           main = Path("android/app/src/main/java/com/target/study/MainActivity.java")
           source = main.read_text()
@@ -132,8 +174,17 @@ jobs:
         run: |
           APK=android/app/build/outputs/apk/debug/app-debug.apk
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.target.study'"
+          SIGNING_OUTPUT="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\n' "$SIGNING_OUTPUT"
+          ACTUAL_CERT_SHA256="$(printf '%s\n' "$SIGNING_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT_SHA256="94d8baef9120fe30a66315e0336931c589955c63de8d95f55c8fec5608917ef9"
+          test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" || {
+            echo "APK signing certificate changed: expected $EXPECTED_CERT_SHA256, got $ACTUAL_CERT_SHA256"
+            exit 1
+          }
+          EXPECTED_VERSION="$(node -p "require('./package.json').version")+$GITHUB_RUN_NUMBER"
+          BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -F "package: name='com.target.study' versionCode='$GITHUB_RUN_NUMBER' versionName='$EXPECTED_VERSION'"
 
       - name: Upload signed update APK
         if: env.VITE_UPDATER_ENABLED == 'true' && github.event_name != 'pull_request'
