@@ -17,6 +17,7 @@ const API = 'https://api.github.com/repos/som76377-alt/Target';
 const WORKFLOW = 'ci.yml';
 const CURRENT_SHA = import.meta.env.VITE_BUILD_SHA ?? 'development';
 const ENABLED = import.meta.env.VITE_UPDATER_ENABLED === 'true';
+const BUILT_AT = Date.parse(import.meta.env.VITE_BUILD_CREATED_AT ?? '') || 0;
 
 type Branch = { name: string };
 type Run = { id: number; head_sha: string; created_at: string; status: string; conclusion: string };
@@ -41,7 +42,7 @@ export async function findTargetUpdate(): Promise<TargetUpdate | null> {
       `/actions/workflows/${WORKFLOW}/runs?branch=${encodeURIComponent(branch.name)}&event=push&status=success&per_page=1`
     );
     const run = runs.workflow_runs.find(item => item.status === 'completed' && item.conclusion === 'success');
-    if (!run || run.head_sha === CURRENT_SHA) return;
+    if (!run || run.head_sha === CURRENT_SHA || Date.parse(run.created_at) <= BUILT_AT) return;
     const artifacts = await github<{ artifacts: Artifact[] }>(`/actions/runs/${run.id}/artifacts`);
     const artifact = artifacts.artifacts.find(item => item.name === 'Target-signed-APK' && !item.expired && item.digest?.startsWith('sha256:'));
     if (!artifact) return;
