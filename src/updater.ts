@@ -41,9 +41,11 @@ function releaseField(body: string, name: string): string | null {
   return line ? line.slice(name.length + 1).trim() : null;
 }
 
-export async function findTargetUpdate(): Promise<TargetUpdate | null> {
-  if (!ENABLED || !Capacitor.isNativePlatform()) return null;
-  const release = await github<Release>(`/releases/tags/${RELEASE_TAG}`);
+export function parseTargetRelease(
+  release: Release,
+  currentBuildNumber: number,
+  currentSha: string
+): TargetUpdate | null {
   if (release.tag_name !== RELEASE_TAG || !release.body) return null;
 
   const sha = releaseField(release.body, 'sha');
@@ -53,20 +55,23 @@ export async function findTargetUpdate(): Promise<TargetUpdate | null> {
   const digest = releaseField(release.body, 'sha256');
   const downloadUrl = releaseField(release.body, 'assetUrl');
   const runNumber = Number(runNumberText);
-
-  // The manifest points to an immutable, per-run release asset. Never trust an
-  // arbitrary URL supplied by release metadata.
   const expectedAsset = /^https:\/\/github\.com\/som76377-alt\/Target\/releases\/download\/target-build-\d+\/Target-\d+-[0-9a-f]{7}\.zip$/i;
   const timestamp = builtAt ? Date.parse(builtAt) : 0;
+
   if (!sha || !/^[0-9a-f]{40}$/i.test(sha) || !branch || !timestamp ||
       !Number.isSafeInteger(runNumber) || runNumber < 1 ||
       !digest || !/^[0-9a-f]{64}$/i.test(digest) ||
       !downloadUrl || !expectedAsset.test(downloadUrl) ||
-      runNumber <= CURRENT_BUILD_NUMBER || sha === CURRENT_SHA) return null;
+      runNumber <= currentBuildNumber || sha === currentSha) return null;
 
   return { branch, sha, runNumber, createdAt: builtAt!, downloadUrl, digest: digest.toLowerCase() };
 }
 
+export async function findTargetUpdate(): Promise<TargetUpdate | null> {
+  if (!ENABLED || !Capacitor.isNativePlatform()) return null;
+  const release = await github<Release>(`/releases/tags/${RELEASE_TAG}`);
+  return parseTargetRelease(release, CURRENT_BUILD_NUMBER, CURRENT_SHA);
+}
 export async function getLastInstallResult(): Promise<NativeInstallResult | null> {
   if (!Capacitor.isNativePlatform()) return null;
   const result = await NativeUpdater.getLastInstallResult();
