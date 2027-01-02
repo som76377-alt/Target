@@ -128,6 +128,13 @@ jobs:
           cd android
           ./gradlew --no-daemon assembleDebug
 
+      - name: Verify APK package and signature
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.target.study'"
+
       - name: Upload signed update APK
         if: env.VITE_UPDATER_ENABLED == 'true' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
