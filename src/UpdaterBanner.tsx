@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { ArrowDownToLine, CheckCircle2, Download, RefreshCw, X } from 'lucide-react';
-import { findTargetUpdate, installTargetUpdate, type TargetUpdate } from './updater';
+import { findTargetUpdate, getLastInstallResult, installTargetUpdate, type TargetUpdate } from './updater';
 import './updater.css';
 
 export default function UpdaterBanner() {
@@ -16,10 +16,17 @@ export default function UpdaterBanner() {
     if (!Capacitor.isNativePlatform()) return;
     setChecking(true);
     try {
+      const lastInstall = await getLastInstallResult().catch(() => null);
       const next = await findTargetUpdate();
       setUpdate(next);
       setHidden(false);
-      setMessage('');
+      if (lastInstall) {
+        setMessage(lastInstall.status === 0
+          ? 'Android confirmed that the Target update was installed successfully.'
+          : `Android could not complete the update (status ${lastInstall.status}): ${lastInstall.message || 'No additional reason was supplied.'}`);
+      } else {
+        setMessage('');
+      }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Update check failed.');
     } finally {
@@ -44,7 +51,7 @@ export default function UpdaterBanner() {
       if (result.status === 'permission-required') {
         setMessage('Allow Target to install updates in Android settings, then return and tap Install again.');
       } else {
-        setMessage('Download verified. Android’s installer is ready; confirm the update there.');
+        setMessage('The verified APK has been staged with Android. Confirm the installation in the system dialog; Target will show Android’s final result when you return.');
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not install this update.');
