@@ -15,6 +15,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       VITE_BUILD_SHA: ${{ github.sha }}
+      VITE_BUILD_NUMBER: ${{ github.run_number }}
       VITE_BUILD_CREATED_AT: ${{ github.event.head_commit.timestamp || github.event.repository.pushed_at }}
       VITE_UPDATER_ENABLED: ${{ secrets.TARGET_ANDROID_KEYSTORE_BASE64 != '' && secrets.TARGET_ANDROID_KEYSTORE_PASSWORD != '' && secrets.TARGET_ANDROID_KEY_ALIAS != '' && secrets.TARGET_ANDROID_KEY_PASSWORD != '' }}
     steps:
@@ -117,7 +118,11 @@ jobs:
               text = text.replace("</application>", provider + "\n    </application>", 1)
           receiver = """        <receiver
                       android:name="com.target.study.TargetInstallStatusReceiver"
-                      android:exported="false" />"""
+                      android:exported="false">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                      </intent-filter>
+                  </receiver>"""
           if "TargetInstallStatusReceiver" not in text:
               text = text.replace("</application>", receiver + "\n    </application>", 1)
           manifest.write_text(text)
@@ -200,22 +205,49 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p target-release
-          cp android/app/build/outputs/apk/debug/app-debug.apk target-release/app-debug.apk
-          (cd target-release && zip -q ../Target-latest.zip app-debug.apk)
-          DIGEST="$(sha256sum Target-latest.zip | cut -d' ' -f1)"
-          cat > Target-release-notes.md <<EOF
+          set -euo pipefail
+          BUILD_TAG="target-build-$GITHUB_RUN_NUMBER"
+          ZIP="Target-$GITHUB_RUN_NUMBER-${GITHUB_SHA:0:7}.zip"
+          cp android/app/build/outputs/apk/debug/app-debug.apk app-debug.apk
+          zip -q "$ZIP" app-debug.apk
+          DIGEST="$(sha256sum "$ZIP" | cut -d' ' -f1)"
+          ASSET_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$BUILD_TAG/$ZIP"
+          cat > Build-release-notes.md <<EOF
           branch=$GITHUB_REF_NAME
           sha=$GITHUB_SHA
+          runNumber=$GITHUB_RUN_NUMBER
           builtAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           sha256=$DIGEST
           EOF
-          if ! gh release view target-latest >/dev/null 2>&1; then
-            gh release create target-latest --title "Target latest Android build" --notes "Preparing the first verified Target update package." --prerelease --target "$GITHUB_SHA"
+          if ! gh release view "$BUILD_TAG" >/dev/null 2>&1; then
+            gh release create "$BUILD_TAG" --title "Target build $GITHUB_RUN_NUMBER" --notes-file Build-release-notes.md --prerelease --target "$GITHUB_SHA"
           fi
-          # Publish the asset first; update its checksum metadata only after upload succeeds.
-          gh release upload target-latest Target-latest.zip --clobber
-          gh release edit target-latest --title "Target latest Android build" --notes-file Target-release-notes.md
+          gh release upload "$BUILD_TAG" "$ZIP" --clobber
+
+          # The moving manifest is only a pointer. Each APK remains immutable in
+          # its own release, so out-of-order branch builds cannot replace a newer APK.
+          CURRENT_BODY=""
+          if gh release view target-latest >/dev/null 2>&1; then
+            CURRENT_BODY="$(gh release view target-latest --json body --jq .body)"
+          else
+            gh release create target-latest --title "Target latest Android build" --notes "No verified build has been published yet." --prerelease --target "$GITHUB_SHA"
+          fi
+          CURRENT_RUN="$(printf '%s\n' "$CURRENT_BODY" | sed -n 's/^runNumber=//p' | head -n 1)"
+          CURRENT_RUN="${CURRENT_RUN:-0}"
+          if [ "$GITHUB_RUN_NUMBER" -gt "$CURRENT_RUN" ]; then
+            cat > Target-release-notes.md <<EOF
+          branch=$GITHUB_REF_NAME
+          sha=$GITHUB_SHA
+          runNumber=$GITHUB_RUN_NUMBER
+          builtAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          sha256=$DIGEST
+          assetUrl=$ASSET_URL
+          EOF
+            gh release edit target-latest --title "Target latest Android build" --notes-file Target-release-notes.md
+            echo "Published run $GITHUB_RUN_NUMBER as the current Target update."
+          else
+            echo "Skipping stale run $GITHUB_RUN_NUMBER; current published run is $CURRENT_RUN."
+          fi
 
       - name: Upload CI debug APK
         if: env.VITE_UPDATER_ENABLED != 'true' || github.event_name == 'pull_request'
