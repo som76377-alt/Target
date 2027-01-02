@@ -34,8 +34,6 @@ import java.util.zip.ZipInputStream;
 
 @CapacitorPlugin(name = "TargetUpdater")
 public class TargetUpdaterPlugin extends Plugin {
-    private static final String UPDATE_URL =
-            "https://github.com/som76377-alt/Target/releases/download/target-latest/Target-latest.zip";
     private static final int MAX_DOWNLOAD_ATTEMPTS = 10;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
@@ -43,7 +41,9 @@ public class TargetUpdaterPlugin extends Plugin {
     public void installFromUrl(PluginCall call) {
         String url = call.getString("url");
         String expected = call.getString("sha256");
-        if (!UPDATE_URL.equals(url) || expected == null || !expected.matches("(?i)[0-9a-f]{64}")) {
+        boolean trustedReleaseUrl = url != null && url.matches(
+                "^https://github\\.com/som76377-alt/Target/releases/download/target-build-[0-9]+/Target-[0-9]+-[0-9a-fA-F]{7}\\.zip$");
+        if (!trustedReleaseUrl || expected == null || !expected.matches("(?i)[0-9a-f]{64}")) {
             call.reject("The update download details are invalid.");
             return;
         }
