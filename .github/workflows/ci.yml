@@ -2,7 +2,7 @@ name: CI and Android APK
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -13,6 +13,10 @@ permissions:
 jobs:
   verify-and-build-apk:
     runs-on: ubuntu-latest
+    env:
+      VITE_BUILD_SHA: ${{ github.sha }}
+      VITE_BUILD_CREATED_AT: ${{ github.event.head_commit.timestamp || github.event.repository.pushed_at }}
+      VITE_UPDATER_ENABLED: ${{ secrets.TARGET_ANDROID_KEYSTORE_BASE64 != '' && secrets.TARGET_ANDROID_KEYSTORE_PASSWORD != '' && secrets.TARGET_ANDROID_KEY_ALIAS != '' && secrets.TARGET_ANDROID_KEY_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -49,10 +53,63 @@ jobs:
       - name: Sync web assets into Android project
         run: npx cap sync android
 
-      - name: Declare Android scheduled-alarm permission
+      - name: Install native updater plugin
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          grep -q "android.permission.SCHEDULE_EXACT_ALARM" "$MANIFEST" || sed -i '/<application/i\    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />' "$MANIFEST"
+          mkdir -p android/app/src/main/java/com/target/study android/app/src/main/res/xml
+          cp android-native/TargetUpdaterPlugin.java android/app/src/main/java/com/target/study/TargetUpdaterPlugin.java
+          cp android-native/target_update_paths.xml android/app/src/main/res/xml/target_update_paths.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          if "android.permission.REQUEST_INSTALL_PACKAGES" not in text:
+              text = text.replace("<application", '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\\n    <application', 1)
+          provider = """        <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.targetupdates"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/target_update_paths" />
+                  </provider>"""
+          if "targetupdates" not in text:
+              text = text.replace("</application>", provider + "\\n    </application>", 1)
+          manifest.write_text(text)
+          main = Path("android/app/src/main/java/com/target/study/MainActivity.java")
+          source = main.read_text()
+          if "TargetUpdaterPlugin" not in source:
+              source = source.replace("import com.getcapacitor.BridgeActivity;", "import com.getcapacitor.BridgeActivity;\\nimport android.os.Bundle;")
+              source = source.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\\n    @Override public void onCreate(Bundle savedInstanceState) {\\n        registerPlugin(TargetUpdaterPlugin.class);\\n        super.onCreate(savedInstanceState);\\n    }")
+              main.write_text(source)
+          PY
+
+      - name: Configure persistent APK signing
+        if: env.VITE_UPDATER_ENABLED == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.TARGET_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.TARGET_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TARGET_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TARGET_ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > android/app/target-upload.jks
+          cat >> android/app/build.gradle <<'GRADLE'
+          android {
+              signingConfigs {
+                  targetUpload {
+                      storeFile file("target-upload.jks")
+                      storePassword System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("KEY_ALIAS")
+                      keyPassword System.getenv("KEY_PASSWORD")
+                  }
+              }
+              buildTypes {
+                  debug {
+                      signingConfig signingConfigs.targetUpload
+                  }
+              }
+          }
+          GRADLE
 
       - name: Build debug APK
         run: |
@@ -60,7 +117,17 @@ jobs:
           cd android
           ./gradlew --no-daemon assembleDebug
 
-      - name: Upload installable debug APK
+      - name: Upload signed update APK
+        if: env.VITE_UPDATER_ENABLED == 'true' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Target-signed-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Upload CI debug APK
+        if: env.VITE_UPDATER_ENABLED != 'true' || github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: Target-debug-APK
