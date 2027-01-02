@@ -248,6 +248,10 @@ jobs:
           sha256=$DIGEST
           assetUrl=$ASSET_URL
           EOF
+            # Keep the legacy fixed URL alive for already-installed updater versions.
+            # It contains the exact same ZIP bytes and checksum as the immutable asset.
+            cp "$ZIP" Target-latest.zip
+            gh release upload target-latest Target-latest.zip --clobber
             gh release edit target-latest --title "Target latest Android build" --notes-file Target-release-notes.md
             echo "Published run $GITHUB_RUN_NUMBER as the current Target update."
           else
