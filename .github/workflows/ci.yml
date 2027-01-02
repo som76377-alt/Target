@@ -2,17 +2,27 @@ name: CI and Android APK
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
   pull_request:
-    branches: [main]
+    branches: [main, feat/target-five-point-navigation]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+# Serialize publication; the run-number guard prevents stale candidates replacing newer builds.
+concurrency:
+  group: target-latest-release-publisher
+  cancel-in-progress: false
 
 jobs:
   verify-and-build-apk:
     runs-on: ubuntu-latest
+    env:
+      VITE_BUILD_SHA: ${{ github.sha }}
+      VITE_BUILD_NUMBER: ${{ github.run_number }}
+      VITE_BUILD_CREATED_AT: ${{ github.event.head_commit.timestamp || github.event.repository.pushed_at }}
+      VITE_UPDATER_ENABLED: ${{ secrets.TARGET_ANDROID_KEYSTORE_BASE64 != '' && secrets.TARGET_ANDROID_KEYSTORE_PASSWORD != '' && secrets.TARGET_ANDROID_KEY_ALIAS != '' && secrets.TARGET_ANDROID_KEY_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -40,6 +50,9 @@ jobs:
       - name: Run tests
         run: npm test
 
+      - name: Stamp build time
+        run: echo "VITE_BUILD_CREATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
+
       - name: Build web application
         run: npm run build
 
@@ -49,13 +62,204 @@ jobs:
       - name: Sync web assets into Android project
         run: npx cap sync android
 
+      - name: Set monotonic Android build version
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          from pathlib import Path
+
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          build_number = int(os.environ["BUILD_NUMBER"])
+          app_version = json.loads(Path("package.json").read_text())["version"]
+          source, code_count = re.subn(
+              r"""(?m)^(\s*versionCode\s+)\d+(\s*)$""",
+              lambda match: f"{match.group(1)}{build_number}{match.group(2)}",
+              source,
+              count=1,
+          )
+          source, name_count = re.subn(
+              r"""(?m)^(\s*versionName\s+)(['"])[^'"]*\2(\s*)$""",
+              lambda match: f'{match.group(1)}"{app_version}+{build_number}"{match.group(3)}',
+              source,
+              count=1,
+          )
+          if code_count != 1 or name_count != 1:
+              raise SystemExit(
+                  f"Could not safely stamp Android version (versionCode matches={code_count}, "
+                  f"versionName matches={name_count})."
+              )
+          gradle.write_text(source)
+          print(f"Android versionCode={build_number}, versionName={app_version}+{build_number}")
+          PY
+
+
+      - name: Install native updater plugin
+        run: |
+          mkdir -p android/app/src/main/java/com/target/study android/app/src/main/res/xml
+          cp android-native/TargetUpdaterPlugin.java android/app/src/main/java/com/target/study/TargetUpdaterPlugin.java
+          cp android-native/TargetInstallStatusReceiver.java android/app/src/main/java/com/target/study/TargetInstallStatusReceiver.java
+          cp android-native/target_update_paths.xml android/app/src/main/res/xml/target_update_paths.xml
+          python3 - <<'PY'
+          from pathlib import Path
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          text = manifest.read_text()
+          if "android.permission.REQUEST_INSTALL_PACKAGES" not in text:
+              text = text.replace("<application", '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n    <application', 1)
+          provider = """        <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="${applicationId}.targetupdates"
+                      android:exported="false"
+                      android:grantUriPermissions="true">
+                      <meta-data
+                          android:name="android.support.FILE_PROVIDER_PATHS"
+                          android:resource="@xml/target_update_paths" />
+                  </provider>"""
+          if "targetupdates" not in text:
+              text = text.replace("</application>", provider + "\n    </application>", 1)
+          receiver = """        <receiver
+                      android:name="com.target.study.TargetInstallStatusReceiver"
+                      android:exported="false">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                      </intent-filter>
+                  </receiver>"""
+          if "TargetInstallStatusReceiver" not in text:
+              text = text.replace("</application>", receiver + "\n    </application>", 1)
+          manifest.write_text(text)
+          main = Path("android/app/src/main/java/com/target/study/MainActivity.java")
+          source = main.read_text()
+          if "TargetUpdaterPlugin" not in source:
+              import re
+              if "import android.os.Bundle;" not in source:
+                  source = source.replace("import com.getcapacitor.BridgeActivity;", "import com.getcapacitor.BridgeActivity;\nimport android.os.Bundle;")
+              pattern = r"((?:@Override\s*)?(?:public|protected)\s+void\s+onCreate\s*\(\s*Bundle\s+\w+\s*\)\s*\{)"
+              match = re.search(pattern, source)
+              if match:
+                  source = source[:match.end()] + "\n        registerPlugin(TargetUpdaterPlugin.class);" + source[match.end():]
+              else:
+                  source = source.replace("public class MainActivity extends BridgeActivity {", "public class MainActivity extends BridgeActivity {\n    @Override public void onCreate(Bundle savedInstanceState) {\n        registerPlugin(TargetUpdaterPlugin.class);\n        super.onCreate(savedInstanceState);\n    }")
+              main.write_text(source)
+          PY
+
+      - name: Configure persistent APK signing
+        if: env.VITE_UPDATER_ENABLED == 'true'
+        env:
+          KEYSTORE_B64: ${{ secrets.TARGET_ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.TARGET_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TARGET_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TARGET_ANDROID_KEY_PASSWORD }}
+        run: |
+          echo "$KEYSTORE_B64" | base64 --decode > android/app/target-upload.jks
+          test -s android/app/target-upload.jks
+          keytool -list -keystore android/app/target-upload.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          cat >> android/app/build.gradle <<'GRADLE'
+          android {
+              signingConfigs {
+                  debug {
+                      storeFile = file("target-upload.jks")
+                      storePassword = System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("KEY_ALIAS")
+                      keyPassword = System.getenv("KEY_PASSWORD")
+                  }
+              }
+          }
+          GRADLE
+
       - name: Build debug APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.TARGET_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TARGET_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TARGET_ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x android/gradlew
           cd android
           ./gradlew --no-daemon assembleDebug
 
-      - name: Upload installable debug APK
+      - name: Verify APK package and signature
+        run: |
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+          test -s "$APK"
+          SIGNING_OUTPUT="$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs "$APK")"
+          printf '%s\n' "$SIGNING_OUTPUT"
+          ACTUAL_CERT_SHA256="$(printf '%s\n' "$SIGNING_OUTPUT" | sed -n 's/.*certificate SHA-256 digest: //p' | head -n 1 | tr '[:upper:]' '[:lower:]')"
+          EXPECTED_CERT_SHA256="94d8baef9120fe30a66315e0336931c589955c63de8d95f55c8fec5608917ef9"
+          test "$ACTUAL_CERT_SHA256" = "$EXPECTED_CERT_SHA256" || {
+            echo "APK signing certificate changed: expected $EXPECTED_CERT_SHA256, got $ACTUAL_CERT_SHA256"
+            exit 1
+          }
+          EXPECTED_VERSION="$(node -p "require('./package.json').version")+$GITHUB_RUN_NUMBER"
+          BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK")"
+          printf '%s\n' "$BADGING" | grep -F "package: name='com.target.study' versionCode='$GITHUB_RUN_NUMBER' versionName='$EXPECTED_VERSION'"
+
+      - name: Upload signed update APK
+        if: env.VITE_UPDATER_ENABLED == 'true' && github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Target-signed-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      - name: Publish public updater package
+        if: env.VITE_UPDATER_ENABLED == 'true' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          BUILD_TAG="target-build-$GITHUB_RUN_NUMBER"
+          ZIP="Target-$GITHUB_RUN_NUMBER-${GITHUB_SHA:0:7}.zip"
+          cp android/app/build/outputs/apk/debug/app-debug.apk app-debug.apk
+          zip -q "$ZIP" app-debug.apk
+          DIGEST="$(sha256sum "$ZIP" | cut -d' ' -f1)"
+          ASSET_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$BUILD_TAG/$ZIP"
+          cat > Build-release-notes.md <<EOF
+          branch=$GITHUB_REF_NAME
+          sha=$GITHUB_SHA
+          runNumber=$GITHUB_RUN_NUMBER
+          builtAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          sha256=$DIGEST
+          EOF
+          if ! gh release view "$BUILD_TAG" >/dev/null 2>&1; then
+            gh release create "$BUILD_TAG" --title "Target build $GITHUB_RUN_NUMBER" --notes-file Build-release-notes.md --prerelease --target "$GITHUB_SHA"
+          fi
+          gh release upload "$BUILD_TAG" "$ZIP" --clobber
+
+          # The moving manifest is only a pointer. Each APK remains immutable in
+          # its own release, so out-of-order branch builds cannot replace a newer APK.
+          CURRENT_BODY=""
+          if gh release view target-latest >/dev/null 2>&1; then
+            CURRENT_BODY="$(gh release view target-latest --json body --jq .body)"
+          else
+            gh release create target-latest --title "Target latest Android build" --notes "No verified build has been published yet." --prerelease --target "$GITHUB_SHA"
+          fi
+          CURRENT_RUN="$(printf '%s\n' "$CURRENT_BODY" | sed -n 's/^runNumber=//p' | head -n 1)"
+          CURRENT_RUN="${CURRENT_RUN:-0}"
+          if [ "$GITHUB_RUN_NUMBER" -gt "$CURRENT_RUN" ]; then
+            cat > Target-release-notes.md <<EOF
+          branch=$GITHUB_REF_NAME
+          sha=$GITHUB_SHA
+          runNumber=$GITHUB_RUN_NUMBER
+          builtAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          sha256=$DIGEST
+          assetUrl=$ASSET_URL
+          EOF
+            # Keep the legacy fixed URL alive for already-installed updater versions.
+            # It contains the exact same ZIP bytes and checksum as the immutable asset.
+            cp "$ZIP" Target-latest.zip
+            gh release upload target-latest Target-latest.zip --clobber
+            gh release edit target-latest --title "Target latest Android build" --notes-file Target-release-notes.md
+            echo "Published run $GITHUB_RUN_NUMBER as the current Target update."
+          else
+            echo "Skipping stale run $GITHUB_RUN_NUMBER; current published run is $CURRENT_RUN."
+          fi
+
+      - name: Upload CI debug APK
+        if: env.VITE_UPDATER_ENABLED != 'true' || github.event_name == 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: Target-debug-APK
