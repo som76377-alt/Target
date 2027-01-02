@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
-import { ArrowDownToLine, CheckCircle2, Download, RefreshCw, X } from 'lucide-react';
+import { ArrowDownToLine, Download, RefreshCw, X } from 'lucide-react';
 import { findTargetUpdate, getLastInstallResult, installTargetUpdate, type TargetUpdate } from './updater';
 import './updater.css';
 
@@ -20,13 +20,11 @@ export default function UpdaterBanner() {
       const next = await findTargetUpdate();
       setUpdate(next);
       setHidden(false);
-      if (lastInstall) {
-        setMessage(lastInstall.status === 0
-          ? 'Android confirmed that the Target update was installed successfully.'
-          : `Android could not complete the update (status ${lastInstall.status}): ${lastInstall.message || 'No additional reason was supplied.'}`);
-      } else {
-        setMessage('');
-      }
+      // Successful package replacement is deliberately silent. Failures remain
+      // visible so the user can understand what happened and retry.
+      setMessage(lastInstall && lastInstall.status !== 0
+        ? `Android could not complete the update (status ${lastInstall.status}): ${lastInstall.message || 'No additional reason was supplied.'}`
+        : '');
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Update check failed.');
     } finally {
@@ -51,7 +49,7 @@ export default function UpdaterBanner() {
       if (result.status === 'permission-required') {
         setMessage('Allow Target to install updates in Android settings, then return and tap Install again.');
       } else {
-        setMessage('The verified APK has been staged with Android. Confirm the installation in the system dialog; Target will show Android’s final result when you return.');
+        setMessage('The verified APK has been staged with Android. Confirm the installation in the system dialog; Target will clear this message after Android completes the update.');
       }
     } catch (error) {
       setMessage(error instanceof Error ? error.message : 'Could not install this update.');
@@ -68,7 +66,7 @@ export default function UpdaterBanner() {
     <div className="target-update-content">
       <div className="target-update-eyebrow">TARGET UPDATE</div>
       <strong>{update ? 'A newer build is ready' : 'Update check'}</strong>
-      {update && <p>From <b>{update.branch}</b> · {update.sha.slice(0, 7)}. Your saved data stays on this device during a normal update.</p>}
+      {update && <p>Build #{update.runNumber} from <b>{update.branch}</b> · {update.sha.slice(0, 7)}. Your saved data stays on this device during a normal update.</p>}
       {message && <p className="target-update-message">{message}</p>}
       <div className="target-update-actions">
         {update && <button className="target-update-primary" onClick={() => void install()} disabled={installing}>
