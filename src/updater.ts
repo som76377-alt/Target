@@ -14,13 +14,12 @@ type NativeUpdater = {
 
 const NativeUpdater = registerPlugin<NativeUpdater>('TargetUpdater');
 const API = 'https://api.github.com/repos/som76377-alt/Target';
-const WORKFLOW = 'ci.yml';
+const RELEASE_TAG = 'target-latest';
 const CURRENT_SHA = import.meta.env.VITE_BUILD_SHA ?? 'development';
 const BUILT_AT = Date.parse(import.meta.env.VITE_BUILD_CREATED_AT ?? '') || 0;
 const ENABLED = import.meta.env.VITE_UPDATER_ENABLED === 'true';
 
-type Run = { id: number; head_sha: string; created_at: string; status: string; conclusion: string; head_branch: string };
-type Artifact = { name: string; expired: boolean; archive_download_url: string; digest?: string };
+type Release = { tag_name: string; body: string | null; assets: { name: string; browser_download_url: string }[] };
 
 async function github<T>(path: string): Promise<T> {
   const response = await fetch(API + path, {
@@ -34,41 +33,29 @@ async function github<T>(path: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+function releaseField(body: string, name: string): string | null {
+  const line = body.split(/\r?\n/).find(item => item.startsWith(name + '='));
+  return line ? line.slice(name.length + 1).trim() : null;
+}
+
 export async function findTargetUpdate(): Promise<TargetUpdate | null> {
   if (!ENABLED || !Capacitor.isNativePlatform()) return null;
+  const release = await github<Release>(`/releases/tags/${RELEASE_TAG}`);
+  if (release.tag_name !== RELEASE_TAG || !release.body) return null;
 
-  // GitHub's run-status filter accepts "completed", not "success".
-  // Fetch runs across branches once, then inspect successful results locally.
-  const response = await github<{ workflow_runs: Run[] }>(
-    `/actions/workflows/${WORKFLOW}/runs?event=push&status=completed&per_page=100`
-  );
-  const candidates = response.workflow_runs
-    .filter(run => run.status === 'completed' && run.conclusion === 'success')
-    .filter(run => run.head_sha !== CURRENT_SHA && Date.parse(run.created_at) > BUILT_AT)
-    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const sha = releaseField(release.body, 'sha');
+  const branch = releaseField(release.body, 'branch');
+  const builtAt = releaseField(release.body, 'builtAt');
+  const digest = releaseField(release.body, 'sha256');
+  const asset = release.assets.find(item => item.name === 'Target-latest.zip');
+  const timestamp = builtAt ? Date.parse(builtAt) : 0;
 
-  // A newer successful run can lack an artifact (for example, retention or upload
-  // failure). Continue to older successful runs instead of hiding all updates.
-  for (const run of candidates) {
-    const artifacts = await github<{ artifacts: Artifact[] }>(`/actions/runs/${run.id}/artifacts`);
-    const artifact = artifacts.artifacts.find(item =>
-      item.name === 'Target-signed-APK' &&
-      !item.expired &&
-      typeof item.archive_download_url === 'string' &&
-      item.archive_download_url.startsWith('https://api.github.com/repos/som76377-alt/Target/actions/artifacts/') &&
-      typeof item.digest === 'string' &&
-      /^sha256:[0-9a-f]{64}$/i.test(item.digest)
-    );
-    if (!artifact) continue;
-    return {
-      branch: run.head_branch,
-      sha: run.head_sha,
-      createdAt: run.created_at,
-      downloadUrl: artifact.archive_download_url,
-      digest: artifact.digest!.slice('sha256:'.length).toLowerCase()
-    };
-  }
-  return null;
+  if (!sha || !/^[0-9a-f]{40}$/i.test(sha) || !branch || !timestamp ||
+      !digest || !/^[0-9a-f]{64}$/i.test(digest) ||
+      !asset || asset.browser_download_url !== 'https://github.com/som76377-alt/Target/releases/download/target-latest/Target-latest.zip' ||
+      sha === CURRENT_SHA || timestamp <= BUILT_AT) return null;
+
+  return { branch, sha, createdAt: builtAt!, downloadUrl: asset.browser_download_url, digest: digest.toLowerCase() };
 }
 
 export async function installTargetUpdate(update: TargetUpdate) {
