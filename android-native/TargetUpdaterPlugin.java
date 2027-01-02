@@ -20,7 +20,6 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
-import java.util.Arrays;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
@@ -147,6 +146,14 @@ public class TargetUpdaterPlugin extends Plugin {
             if (signature != null) result.add(sha256(signature.toByteArray()));
         }
         return result;
+    }
+
+    private String sha256(byte[] value) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] hash = digest.digest(value);
+        StringBuilder result = new StringBuilder();
+        for (byte b : hash) result.append(String.format(Locale.ROOT, "%02x", b));
+        return result.toString();
     }
 
     private String sha256(File file) throws Exception {
