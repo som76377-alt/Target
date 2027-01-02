@@ -1,6 +1,9 @@
 package com.target.study;
 
 import android.content.Intent;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageManager;
+import android.content.pm.Signature;
 import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
@@ -17,7 +20,10 @@ import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
+import java.util.Arrays;
 import java.util.Locale;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.zip.ZipEntry;
@@ -82,6 +88,7 @@ public class TargetUpdaterPlugin extends Plugin {
                 }
             }
             if (!found || apk.length() < 100000) throw new Exception("The downloaded GitHub artifact did not contain a valid APK.");
+            validateUpdateApk(apk);
             Uri uri = FileProvider.getUriForFile(getContext(), getContext().getPackageName() + ".targetupdates", apk);
             Intent install = new Intent(Intent.ACTION_INSTALL_PACKAGE);
             install.setData(uri);
@@ -99,6 +106,47 @@ public class TargetUpdaterPlugin extends Plugin {
             // Keep the verified APK cached until Android has consumed the content URI.
             zip.delete();
         }
+    }
+
+
+    private void validateUpdateApk(File apk) throws Exception {
+        PackageManager manager = getContext().getPackageManager();
+        final int flags = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? PackageManager.GET_SIGNING_CERTIFICATES
+                : PackageManager.GET_SIGNATURES;
+        PackageInfo candidate = manager.getPackageArchiveInfo(apk.getAbsolutePath(), flags);
+        if (candidate == null || candidate.packageName == null) {
+            throw new Exception("Android could not parse the downloaded APK. The update was not opened.");
+        }
+        if (!getContext().getPackageName().equals(candidate.packageName)) {
+            throw new Exception("The downloaded APK is for a different app and cannot update Target.");
+        }
+
+        PackageInfo installed = manager.getPackageInfo(getContext().getPackageName(), flags);
+        Set<String> candidateSigners = signerFingerprints(candidate);
+        Set<String> installedSigners = signerFingerprints(installed);
+        if (candidateSigners.isEmpty() || installedSigners.isEmpty()) {
+            throw new Exception("Android could not verify the APK signing certificate. The update was not opened.");
+        }
+        if (!candidateSigners.equals(installedSigners)) {
+            throw new Exception("This update is signed with a different certificate than the Target app installed on this device. This is the one-time signing-key migration: back up Target's data, uninstall the old copy, install the current signed Target APK, then restore your backup. Future updates can install normally.");
+        }
+    }
+
+    private Set<String> signerFingerprints(PackageInfo info) throws Exception {
+        Signature[] signatures;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            if (info.signingInfo == null) return new TreeSet<>();
+            signatures = info.signingInfo.getApkContentsSigners();
+        } else {
+            signatures = info.signatures;
+        }
+        Set<String> result = new TreeSet<>();
+        if (signatures == null) return result;
+        for (Signature signature : signatures) {
+            if (signature != null) result.add(sha256(signature.toByteArray()));
+        }
+        return result;
     }
 
     private String sha256(File file) throws Exception {
