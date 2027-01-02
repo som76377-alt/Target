@@ -19,8 +19,7 @@ const CURRENT_SHA = import.meta.env.VITE_BUILD_SHA ?? 'development';
 const BUILT_AT = Date.parse(import.meta.env.VITE_BUILD_CREATED_AT ?? '') || 0;
 const ENABLED = import.meta.env.VITE_UPDATER_ENABLED === 'true';
 
-type Branch = { name: string };
-type Run = { id: number; head_sha: string; created_at: string; status: string; conclusion: string };
+type Run = { id: number; head_sha: string; created_at: string; status: string; conclusion: string; head_branch: string };
 type Artifact = { name: string; expired: boolean; archive_download_url: string; digest?: string };
 
 async function github<T>(path: string): Promise<T> {
@@ -28,37 +27,48 @@ async function github<T>(path: string): Promise<T> {
     headers: { Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
     cache: 'no-store'
   });
-  if (!response.ok) throw new Error(response.status === 403 ? 'GitHub rate limit reached. Try again later.' : `GitHub returned ${response.status}.`);
+  if (!response.ok) {
+    if (response.status === 403 || response.status === 429) throw new Error('GitHub rate limit reached. Try again later.');
+    throw new Error(`GitHub returned ${response.status}.`);
+  }
   return response.json() as Promise<T>;
 }
 
 export async function findTargetUpdate(): Promise<TargetUpdate | null> {
   if (!ENABLED || !Capacitor.isNativePlatform()) return null;
-  const branches = await github<Branch[]>('/branches?per_page=100');
-  const results = await Promise.allSettled(branches.map(async branch => {
-    const response = await github<{ workflow_runs: Run[] }>(
-      `/actions/workflows/${WORKFLOW}/runs?branch=${encodeURIComponent(branch.name)}&event=push&status=success&per_page=1`
-    );
-    const run = response.workflow_runs.find(item => item.status === 'completed' && item.conclusion === 'success');
-    return run ? { branch: branch.name, run } : null;
-  }));
-  const candidates = results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []);
-  candidates.sort((a, b) => Date.parse(b.run.created_at) - Date.parse(a.run.created_at));
-  const newest = candidates[0];
-  if (!newest || newest.run.head_sha === CURRENT_SHA || Date.parse(newest.run.created_at) <= BUILT_AT) return null;
 
-  const artifacts = await github<{ artifacts: Artifact[] }>(`/actions/runs/${newest.run.id}/artifacts`);
-  const artifact = artifacts.artifacts.find(item =>
-    item.name === 'Target-signed-APK' && !item.expired && item.digest?.startsWith('sha256:')
+  // GitHub's run-status filter accepts "completed", not "success".
+  // Fetch runs across branches once, then inspect successful results locally.
+  const response = await github<{ workflow_runs: Run[] }>(
+    `/actions/workflows/${WORKFLOW}/runs?event=push&status=completed&per_page=100`
   );
-  if (!artifact) return null;
-  return {
-    branch: newest.branch,
-    sha: newest.run.head_sha,
-    createdAt: newest.run.created_at,
-    downloadUrl: artifact.archive_download_url,
-    digest: artifact.digest!.slice('sha256:'.length)
-  };
+  const candidates = response.workflow_runs
+    .filter(run => run.status === 'completed' && run.conclusion === 'success')
+    .filter(run => run.head_sha !== CURRENT_SHA && Date.parse(run.created_at) > BUILT_AT)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+
+  // A newer successful run can lack an artifact (for example, retention or upload
+  // failure). Continue to older successful runs instead of hiding all updates.
+  for (const run of candidates) {
+    const artifacts = await github<{ artifacts: Artifact[] }>(`/actions/runs/${run.id}/artifacts`);
+    const artifact = artifacts.artifacts.find(item =>
+      item.name === 'Target-signed-APK' &&
+      !item.expired &&
+      typeof item.archive_download_url === 'string' &&
+      item.archive_download_url.startsWith('https://api.github.com/repos/som76377-alt/Target/actions/artifacts/') &&
+      typeof item.digest === 'string' &&
+      /^sha256:[0-9a-f]{64}$/i.test(item.digest)
+    );
+    if (!artifact) continue;
+    return {
+      branch: run.head_branch,
+      sha: run.head_sha,
+      createdAt: run.created_at,
+      downloadUrl: artifact.archive_download_url,
+      digest: artifact.digest!.slice('sha256:'.length).toLowerCase()
+    };
+  }
+  return null;
 }
 
 export async function installTargetUpdate(update: TargetUpdate) {
