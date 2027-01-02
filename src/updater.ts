@@ -16,8 +16,8 @@ const NativeUpdater = registerPlugin<NativeUpdater>('TargetUpdater');
 const API = 'https://api.github.com/repos/som76377-alt/Target';
 const WORKFLOW = 'ci.yml';
 const CURRENT_SHA = import.meta.env.VITE_BUILD_SHA ?? 'development';
-const ENABLED = import.meta.env.VITE_UPDATER_ENABLED === 'true';
 const BUILT_AT = Date.parse(import.meta.env.VITE_BUILD_CREATED_AT ?? '') || 0;
+const ENABLED = import.meta.env.VITE_UPDATER_ENABLED === 'true';
 
 type Branch = { name: string };
 type Run = { id: number; head_sha: string; created_at: string; status: string; conclusion: string };
@@ -35,27 +35,30 @@ async function github<T>(path: string): Promise<T> {
 export async function findTargetUpdate(): Promise<TargetUpdate | null> {
   if (!ENABLED || !Capacitor.isNativePlatform()) return null;
   const branches = await github<Branch[]>('/branches?per_page=100');
-  const candidates: TargetUpdate[] = [];
-  // Query branches independently so one stale or protected branch cannot hide another.
   const results = await Promise.allSettled(branches.map(async branch => {
-    const runs = await github<{ workflow_runs: Run[] }>(
+    const response = await github<{ workflow_runs: Run[] }>(
       `/actions/workflows/${WORKFLOW}/runs?branch=${encodeURIComponent(branch.name)}&event=push&status=success&per_page=1`
     );
-    const run = runs.workflow_runs.find(item => item.status === 'completed' && item.conclusion === 'success');
-    if (!run || run.head_sha === CURRENT_SHA || Date.parse(run.created_at) <= BUILT_AT) return;
-    const artifacts = await github<{ artifacts: Artifact[] }>(`/actions/runs/${run.id}/artifacts`);
-    const artifact = artifacts.artifacts.find(item => item.name === 'Target-signed-APK' && !item.expired && item.digest?.startsWith('sha256:'));
-    if (!artifact) return;
-    candidates.push({
-      branch: branch.name, sha: run.head_sha, createdAt: run.created_at,
-      downloadUrl: artifact.archive_download_url, digest: artifact.digest!.slice('sha256:'.length)
-    });
+    const run = response.workflow_runs.find(item => item.status === 'completed' && item.conclusion === 'success');
+    return run ? { branch: branch.name, run } : null;
   }));
-  if (results.every(result => result.status === 'rejected')) {
-    throw new Error('Could not check GitHub branches. Check your connection and try again.');
-  }
-  candidates.sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
-  return candidates[0] ?? null;
+  const candidates = results.flatMap(result => result.status === 'fulfilled' && result.value ? [result.value] : []);
+  candidates.sort((a, b) => Date.parse(b.run.created_at) - Date.parse(a.run.created_at));
+  const newest = candidates[0];
+  if (!newest || newest.run.head_sha === CURRENT_SHA || Date.parse(newest.run.created_at) <= BUILT_AT) return null;
+
+  const artifacts = await github<{ artifacts: Artifact[] }>(`/actions/runs/${newest.run.id}/artifacts`);
+  const artifact = artifacts.artifacts.find(item =>
+    item.name === 'Target-signed-APK' && !item.expired && item.digest?.startsWith('sha256:')
+  );
+  if (!artifact) return null;
+  return {
+    branch: newest.branch,
+    sha: newest.run.head_sha,
+    createdAt: newest.run.created_at,
+    downloadUrl: artifact.archive_download_url,
+    digest: artifact.digest!.slice('sha256:'.length)
+  };
 }
 
 export async function installTargetUpdate(update: TargetUpdate) {
