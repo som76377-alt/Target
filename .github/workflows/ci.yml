@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   verify-and-build-apk:
@@ -136,6 +136,28 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 90
+
+      - name: Publish public updater package
+        if: env.VITE_UPDATER_ENABLED == 'true' && github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p target-release
+          cp android/app/build/outputs/apk/debug/app-debug.apk target-release/app-debug.apk
+          (cd target-release && zip -q ../Target-latest.zip app-debug.apk)
+          DIGEST="$(sha256sum Target-latest.zip | cut -d' ' -f1)"
+          cat > Target-release-notes.md <<EOF
+          branch=$GITHUB_REF_NAME
+          sha=$GITHUB_SHA
+          builtAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          sha256=$DIGEST
+          EOF
+          if gh release view target-latest >/dev/null 2>&1; then
+            gh release edit target-latest --title "Target latest Android build" --notes-file Target-release-notes.md
+          else
+            gh release create target-latest --title "Target latest Android build" --notes-file Target-release-notes.md --prerelease --target "$GITHUB_SHA"
+          fi
+          gh release upload target-latest Target-latest.zip --clobber
 
       - name: Upload CI debug APK
         if: env.VITE_UPDATER_ENABLED != 'true' || github.event_name == 'pull_request'
