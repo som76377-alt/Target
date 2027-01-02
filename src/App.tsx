@@ -470,22 +470,46 @@ export default function App() {
     }
   }
   function exportData() {
-    const data = { version: 2, exportedAt: new Date().toISOString(), sessions, breakLogs, schedule, subjects, prefs };
+    const storage: Record<string, string> = {};
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith('target.')) {
+        const value = localStorage.getItem(key);
+        if (value !== null) storage[key] = value;
+      }
+    }
+    const data = { app: 'Target', version: 3, exportedAt: new Date().toISOString(), storage };
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob); const link = document.createElement('a');
-    link.href = url; link.download = 'target-clock-backup-' + asDateInput(now) + '.json'; link.click(); URL.revokeObjectURL(url);
+    link.href = url; link.download = 'target-full-backup-' + asDateInput(now) + '.json'; link.click(); URL.revokeObjectURL(url);
   }
   function restoreData(file?: File) {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const data = JSON.parse(String(reader.result)) as Partial<{ sessions: Session[]; breakLogs: BreakLog[]; schedule: ScheduleBlock[]; subjects: string[]; prefs: Preferences }>;
+        const data = JSON.parse(String(reader.result)) as {
+          app?: string; version?: number; storage?: Record<string, unknown>;
+          sessions?: Session[]; breakLogs?: BreakLog[]; schedule?: ScheduleBlock[]; subjects?: string[]; prefs?: Preferences;
+        };
+        if (data.app === 'Target' && data.version === 3 && data.storage && typeof data.storage === 'object' && !Array.isArray(data.storage)) {
+          const entries = Object.entries(data.storage);
+          if (!entries.length || entries.some(([key, value]) => !key.startsWith('target.') || typeof value !== 'string')) throw new Error('Invalid backup');
+          if (!window.confirm('Restore all Target data from this backup? Current Target data will be replaced.')) return;
+          for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+            const key = localStorage.key(index);
+            if (key?.startsWith('target.')) localStorage.removeItem(key);
+          }
+          for (const [key, value] of entries) localStorage.setItem(key, value as string);
+          window.location.reload();
+          return;
+        }
+        // Keep compatibility with older version-2 clock-only backups.
         if (!Array.isArray(data.sessions) || !Array.isArray(data.schedule) || !Array.isArray(data.subjects)) throw new Error('Invalid backup');
         if (!window.confirm('Replace this device saved clock history and schedule with this backup?')) return;
         setSessions(data.sessions); setBreakLogs(Array.isArray(data.breakLogs) ? data.breakLogs : []); setSchedule(data.schedule); setSubjects(data.subjects);
         if (data.prefs) setPrefs({ ...DEFAULT_PREFS, ...data.prefs });
-      } catch { window.alert('This file is not a valid Target clock backup.'); }
+      } catch { window.alert('This file is not a valid Target backup.'); }
     };
     reader.readAsText(file);
   }
