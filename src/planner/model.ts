@@ -10,8 +10,7 @@ export const uid = () => globalThis.crypto?.randomUUID?.() ?? 'id-'+Date.now().t
 export const defaultData = ():PlannerData => ({version:2,tasks:[],habits:[{id:'habit-read',name:'Read / revise',color:'#a2a77b',targetDays:[0,1,2,3,4,5,6],createdAt:Date.now(),checks:{}}],boards:[{id:'board-study',name:'Study plan',color:'#a2a77b'},{id:'board-personal',name:'Personal',color:'#c27c61'}],sessions:[]});
 export function migrateData(raw:unknown):PlannerData {
   const base=defaultData();
-  if(!raw || typeof raw!=='object') return base;
-  const x=raw as Record<string,unknown>;
+  const x=raw && typeof raw==='object' ? raw as Record<string,unknown> : {};
   if(x.version===2 && Array.isArray(x.tasks) && Array.isArray(x.habits) && Array.isArray(x.boards) && Array.isArray(x.sessions)) return x as PlannerData;
   const oldSessions=Array.isArray(x.sessions)?x.sessions as Record<string,unknown>[]:[];
   const legacy=(()=>{try{return JSON.parse(localStorage.getItem('target.sessions.v1')||'[]') as Record<string,unknown>[]}catch{return []}})();
