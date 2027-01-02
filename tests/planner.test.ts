@@ -35,7 +35,7 @@ describe('planner data', () => {
       durationMinutes: 90, reminder: true, done: false, skipped: false, notificationId: 42
     }]));
     localStorage.setItem('target.sessions.v1', JSON.stringify([{
-      id: 'session-1', startedAt, durationMs: 3_600_000, subject: 'Physics',
+      id: 'session-1', startedAt: startsAt, durationMs: 3_600_000, subject: 'Physics',
       questions: 4, task: 'Physics mock', kind: 'focus'
     }]));
 
