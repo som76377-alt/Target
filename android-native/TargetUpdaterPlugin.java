@@ -61,6 +61,21 @@ public class TargetUpdaterPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getInstalledVersionCode(PluginCall call) {
+        try {
+            android.content.pm.PackageInfo installed = getContext().getPackageManager()
+                    .getPackageInfo(getContext().getPackageName(), 0);
+            long versionCode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                    ? installed.getLongVersionCode() : installed.versionCode;
+            JSObject result = new JSObject();
+            result.put("versionCode", versionCode);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("Could not read the installed Target version.", error);
+        }
+    }
+
+    @PluginMethod
     public void getLastInstallResult(PluginCall call) {
         SharedPreferences preferences = getContext().getSharedPreferences(
                 TargetInstallStatusReceiver.PREFERENCES, android.content.Context.MODE_PRIVATE);
