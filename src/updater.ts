@@ -8,8 +8,11 @@ export type TargetUpdate = {
   digest: string;
 };
 
+type NativeInstallResult = { available: boolean; status?: number; message?: string; timestamp?: number };
+
 type NativeUpdater = {
   installFromUrl(options: { url: string; sha256: string }): Promise<{ status: 'installer-opened' | 'permission-required' }>;
+  getLastInstallResult(): Promise<NativeInstallResult>;
 };
 
 const NativeUpdater = registerPlugin<NativeUpdater>('TargetUpdater');
@@ -56,6 +59,12 @@ export async function findTargetUpdate(): Promise<TargetUpdate | null> {
       sha === CURRENT_SHA || timestamp <= BUILT_AT) return null;
 
   return { branch, sha, createdAt: builtAt!, downloadUrl: asset.browser_download_url, digest: digest.toLowerCase() };
+}
+
+export async function getLastInstallResult(): Promise<NativeInstallResult | null> {
+  if (!Capacitor.isNativePlatform()) return null;
+  const result = await NativeUpdater.getLastInstallResult();
+  return result.available ? result : null;
 }
 
 export async function installTargetUpdate(update: TargetUpdate) {
