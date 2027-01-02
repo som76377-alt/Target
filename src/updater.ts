@@ -11,6 +11,7 @@ export type TargetUpdate = {
 
 type NativeInstallResult = { available: boolean; status?: number; message?: string; timestamp?: number };
 type NativeUpdater = {
+  getInstalledVersionCode(): Promise<{ versionCode: number }>;
   installFromUrl(options: { url: string; sha256: string }): Promise<{ status: 'installer-opened' | 'permission-required' }>;
   getLastInstallResult(): Promise<NativeInstallResult>;
 };
@@ -19,7 +20,6 @@ const NativeUpdater = registerPlugin<NativeUpdater>('TargetUpdater');
 const API = 'https://api.github.com/repos/som76377-alt/Target';
 const RELEASE_TAG = 'target-latest';
 const CURRENT_SHA = import.meta.env.VITE_BUILD_SHA ?? 'development';
-const CURRENT_BUILD_NUMBER = Number(import.meta.env.VITE_BUILD_NUMBER ?? '0');
 const ENABLED = import.meta.env.VITE_UPDATER_ENABLED === 'true';
 
 type Release = { tag_name: string; body: string | null };
@@ -69,8 +69,14 @@ export function parseTargetRelease(
 
 export async function findTargetUpdate(): Promise<TargetUpdate | null> {
   if (!ENABLED || !Capacitor.isNativePlatform()) return null;
-  const release = await github<Release>(`/releases/tags/${RELEASE_TAG}`);
-  return parseTargetRelease(release, CURRENT_BUILD_NUMBER, CURRENT_SHA);
+  const [release, installed] = await Promise.all([
+    github<Release>(`/releases/tags/${RELEASE_TAG}`),
+    NativeUpdater.getInstalledVersionCode()
+  ]);
+  // Android's installed package versionCode is authoritative. The WebView/PWA
+  // bundle can be cached independently, so Vite build metadata is not reliable
+  // for deciding whether the APK itself has already been updated.
+  return parseTargetRelease(release, installed.versionCode, CURRENT_SHA);
 }
 export async function getLastInstallResult(): Promise<NativeInstallResult | null> {
   if (!Capacitor.isNativePlatform()) return null;
