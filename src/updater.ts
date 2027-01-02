@@ -3,13 +3,13 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 export type TargetUpdate = {
   branch: string;
   sha: string;
+  runNumber: number;
   createdAt: string;
   downloadUrl: string;
   digest: string;
 };
 
 type NativeInstallResult = { available: boolean; status?: number; message?: string; timestamp?: number };
-
 type NativeUpdater = {
   installFromUrl(options: { url: string; sha256: string }): Promise<{ status: 'installer-opened' | 'permission-required' }>;
   getLastInstallResult(): Promise<NativeInstallResult>;
@@ -19,10 +19,10 @@ const NativeUpdater = registerPlugin<NativeUpdater>('TargetUpdater');
 const API = 'https://api.github.com/repos/som76377-alt/Target';
 const RELEASE_TAG = 'target-latest';
 const CURRENT_SHA = import.meta.env.VITE_BUILD_SHA ?? 'development';
-const BUILT_AT = Date.parse(import.meta.env.VITE_BUILD_CREATED_AT ?? '') || 0;
+const CURRENT_BUILD_NUMBER = Number(import.meta.env.VITE_BUILD_NUMBER ?? '0');
 const ENABLED = import.meta.env.VITE_UPDATER_ENABLED === 'true';
 
-type Release = { tag_name: string; body: string | null; assets: { name: string; browser_download_url: string }[] };
+type Release = { tag_name: string; body: string | null };
 
 async function github<T>(path: string): Promise<T> {
   const response = await fetch(API + path, {
@@ -49,16 +49,22 @@ export async function findTargetUpdate(): Promise<TargetUpdate | null> {
   const sha = releaseField(release.body, 'sha');
   const branch = releaseField(release.body, 'branch');
   const builtAt = releaseField(release.body, 'builtAt');
+  const runNumberText = releaseField(release.body, 'runNumber');
   const digest = releaseField(release.body, 'sha256');
-  const asset = release.assets.find(item => item.name === 'Target-latest.zip');
+  const downloadUrl = releaseField(release.body, 'assetUrl');
+  const runNumber = Number(runNumberText);
+
+  // The manifest points to an immutable, per-run release asset. Never trust an
+  // arbitrary URL supplied by release metadata.
+  const expectedAsset = /^https:\/\/github\.com\/som76377-alt\/Target\/releases\/download\/target-build-\d+\/Target-\d+-[0-9a-f]{7}\.zip$/i;
   const timestamp = builtAt ? Date.parse(builtAt) : 0;
-
   if (!sha || !/^[0-9a-f]{40}$/i.test(sha) || !branch || !timestamp ||
+      !Number.isSafeInteger(runNumber) || runNumber < 1 ||
       !digest || !/^[0-9a-f]{64}$/i.test(digest) ||
-      !asset || asset.browser_download_url !== 'https://github.com/som76377-alt/Target/releases/download/target-latest/Target-latest.zip' ||
-      sha === CURRENT_SHA || timestamp <= BUILT_AT) return null;
+      !downloadUrl || !expectedAsset.test(downloadUrl) ||
+      runNumber <= CURRENT_BUILD_NUMBER || sha === CURRENT_SHA) return null;
 
-  return { branch, sha, createdAt: builtAt!, downloadUrl: asset.browser_download_url, digest: digest.toLowerCase() };
+  return { branch, sha, runNumber, createdAt: builtAt!, downloadUrl, digest: digest.toLowerCase() };
 }
 
 export async function getLastInstallResult(): Promise<NativeInstallResult | null> {
