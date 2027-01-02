@@ -38,7 +38,7 @@ export default function UpdaterBanner() {
   async function install() {
     if (!update || installing) return;
     setInstalling(true);
-    setMessage('Downloading and verifying the update… Target stays available while this runs.');
+    setMessage('Downloading and verifying the update… If your connection is weak or temporarily drops, Target will keep retrying automatically. Keep this screen open; you can continue using Target while it downloads.');
     try {
       const result = await installTargetUpdate(update);
       if (result.status === 'permission-required') {
