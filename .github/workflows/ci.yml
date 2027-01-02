@@ -4,7 +4,7 @@ on:
   push:
     branches: ['**']
   pull_request:
-    branches: [main]
+    branches: [main, feat/target-five-point-navigation]
   workflow_dispatch:
 
 permissions:
@@ -43,6 +43,9 @@ jobs:
 
       - name: Run tests
         run: npm test
+
+      - name: Stamp build time
+        run: echo "VITE_BUILD_CREATED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
 
       - name: Build web application
         run: npm run build
