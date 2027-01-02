@@ -12,7 +12,8 @@ permissions:
 
 # Serialize publication; the run-number guard prevents stale candidates replacing newer builds.
 concurrency:
-  group: target-latest-release-publisher
+  # Keep publishing builds serialized, but never let a PR verification run cancel a publisher.
+  group: ${{ github.event_name == 'push' && 'target-latest-release-publisher' || format('target-ci-{0}', github.event.pull_request.number || github.ref) }}
   cancel-in-progress: false
 
 jobs:
