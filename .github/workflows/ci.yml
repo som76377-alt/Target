@@ -103,25 +103,26 @@ jobs:
           KEY_PASSWORD: ${{ secrets.TARGET_ANDROID_KEY_PASSWORD }}
         run: |
           echo "$KEYSTORE_B64" | base64 --decode > android/app/target-upload.jks
+          test -s android/app/target-upload.jks
+          keytool -list -keystore android/app/target-upload.jks -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
           cat >> android/app/build.gradle <<'GRADLE'
           android {
               signingConfigs {
-                  targetUpload {
-                      storeFile = rootProject.file("app/target-upload.jks")
-                      storePassword System.getenv("KEYSTORE_PASSWORD")
-                      keyAlias System.getenv("KEY_ALIAS")
-                      keyPassword System.getenv("KEY_PASSWORD")
-                  }
-              }
-              buildTypes {
                   debug {
-                      signingConfig signingConfigs.targetUpload
+                      storeFile = file("target-upload.jks")
+                      storePassword = System.getenv("KEYSTORE_PASSWORD")
+                      keyAlias = System.getenv("KEY_ALIAS")
+                      keyPassword = System.getenv("KEY_PASSWORD")
                   }
               }
           }
           GRADLE
 
       - name: Build debug APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.TARGET_ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.TARGET_ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.TARGET_ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x android/gradlew
           cd android
