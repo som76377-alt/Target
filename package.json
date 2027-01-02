@@ -1,7 +1,7 @@
 {
   "name": "target-study",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.4",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0",
@@ -12,6 +12,7 @@
     "android:sync": "cap sync android"
   },
   "dependencies": {
+    "@capacitor/app": "9.0.3",
     "@capacitor/android": "9.2.1",
     "@capacitor/core": "9.2.1",
     "@vitejs/plugin-react": "^4.3.4",
