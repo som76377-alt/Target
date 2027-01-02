@@ -152,12 +152,12 @@ jobs:
           builtAt=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           sha256=$DIGEST
           EOF
-          if gh release view target-latest >/dev/null 2>&1; then
-            gh release edit target-latest --title "Target latest Android build" --notes-file Target-release-notes.md
-          else
-            gh release create target-latest --title "Target latest Android build" --notes-file Target-release-notes.md --prerelease --target "$GITHUB_SHA"
+          if ! gh release view target-latest >/dev/null 2>&1; then
+            gh release create target-latest --title "Target latest Android build" --notes "Preparing the first verified Target update package." --prerelease --target "$GITHUB_SHA"
           fi
+          # Publish the asset first; update its checksum metadata only after upload succeeds.
           gh release upload target-latest Target-latest.zip --clobber
+          gh release edit target-latest --title "Target latest Android build" --notes-file Target-release-notes.md
 
       - name: Upload CI debug APK
         if: env.VITE_UPDATER_ENABLED != 'true' || github.event_name == 'pull_request'
