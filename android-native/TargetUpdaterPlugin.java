@@ -1,13 +1,14 @@
 package com.target.study;
 
+import android.app.PendingIntent;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
-import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
-import androidx.core.content.FileProvider;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
@@ -18,6 +19,7 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.security.MessageDigest;
@@ -33,7 +35,6 @@ import java.util.zip.ZipInputStream;
 public class TargetUpdaterPlugin extends Plugin {
     private static final String UPDATE_URL =
             "https://github.com/som76377-alt/Target/releases/download/target-latest/Target-latest.zip";
-    private static final String APK_MIME = "application/vnd.android.package-archive";
     private static final int MAX_DOWNLOAD_ATTEMPTS = 10;
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
 
@@ -58,6 +59,22 @@ public class TargetUpdaterPlugin extends Plugin {
         worker.execute(() -> downloadAndLaunch(call, url, expected.toLowerCase(Locale.ROOT)));
     }
 
+    @PluginMethod
+    public void getLastInstallResult(PluginCall call) {
+        SharedPreferences preferences = getContext().getSharedPreferences(
+                TargetInstallStatusReceiver.PREFERENCES, android.content.Context.MODE_PRIVATE);
+        boolean available = preferences.getBoolean("available", false);
+        JSObject result = new JSObject();
+        result.put("available", available);
+        if (available) {
+            result.put("status", preferences.getInt("status", PackageInstaller.STATUS_FAILURE));
+            result.put("message", preferences.getString("message", "Android did not provide an installation message."));
+            result.put("timestamp", preferences.getLong("timestamp", 0L));
+            preferences.edit().remove("available").remove("status").remove("message").remove("timestamp").apply();
+        }
+        call.resolve(result);
+    }
+
     private void downloadAndLaunch(PluginCall call, String url, String expected) {
         File cache = getContext().getCacheDir();
         File zip = new File(cache, "target-update.zip");
@@ -69,29 +86,17 @@ public class TargetUpdaterPlugin extends Plugin {
             extractApk(zip, apk);
             validateUpdateApk(apk);
 
-            Uri uri = FileProvider.getUriForFile(getContext(),
-                    getContext().getPackageName() + ".targetupdates", apk);
-            Intent install = new Intent(Intent.ACTION_INSTALL_PACKAGE);
-            // Android's package installer needs the APK MIME type as well as the content URI.
-            install.setDataAndType(uri, APK_MIME);
-            install.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
-            getActivity().runOnUiThread(() -> {
-                try {
-                    getActivity().startActivity(install);
-                    JSObject result = new JSObject();
-                    result.put("status", "installer-opened");
-                    call.resolve(result);
-                } catch (Exception error) {
-                    call.reject("Android could not open the package installer.", error);
-                }
-            });
+            stageApkForInstall(apk);
+            JSObject result = new JSObject();
+            result.put("status", "installer-opened");
+            call.resolve(result);
         } catch (Exception error) {
             call.reject(error.getMessage() == null ? "Update download failed." : error.getMessage(), error);
         } finally {
             if (connection != null) connection.disconnect();
             partial.delete();
             zip.delete();
-            // Keep the verified APK cached while Android reads its content URI.
+            apk.delete();
         }
     }
 
@@ -163,6 +168,41 @@ public class TargetUpdaterPlugin extends Plugin {
                 (lastError == null ? "" : lastError.getMessage()), lastError);
     }
 
+    /**
+     * Stage the verified APK through the modern PackageInstaller session API.
+     * Android receives a complete APK copy and reports a final status to our
+     * explicit receiver after the user approves or rejects the install.
+     */
+    private void stageApkForInstall(File apk) throws Exception {
+        PackageInstaller installer = getContext().getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(
+                PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(getContext().getPackageName());
+        params.setSize(apk.length());
+
+        int sessionId = installer.createSession(params);
+        try (PackageInstaller.Session session = installer.openSession(sessionId)) {
+            try (InputStream input = new FileInputStream(apk);
+                 OutputStream output = session.openWrite("base.apk", 0, apk.length())) {
+                byte[] buffer = new byte[64 * 1024];
+                int count;
+                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+                session.fsync(output);
+            }
+
+            Intent statusIntent = new Intent(getContext(), TargetInstallStatusReceiver.class);
+            statusIntent.setAction(TargetInstallStatusReceiver.ACTION_SESSION_STATUS);
+            int pendingFlags = PendingIntent.FLAG_UPDATE_CURRENT;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) pendingFlags |= PendingIntent.FLAG_MUTABLE;
+            PendingIntent statusPendingIntent = PendingIntent.getBroadcast(
+                    getContext(), sessionId, statusIntent, pendingFlags);
+            session.commit(statusPendingIntent.getIntentSender());
+        } catch (Exception error) {
+            try { installer.abandonSession(sessionId); } catch (Exception ignored) { }
+            throw error;
+        }
+    }
+
     private void extractApk(File zip, File apk) throws Exception {
         File nextApk = new File(apk.getParentFile(), "target-update.apk.part");
         nextApk.delete();
@@ -210,6 +250,14 @@ public class TargetUpdaterPlugin extends Plugin {
         }
 
         PackageInfo installed = manager.getPackageInfo(getContext().getPackageName(), flags);
+        long candidateVersion = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? candidate.getLongVersionCode() : candidate.versionCode;
+        long installedVersion = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+                ? installed.getLongVersionCode() : installed.versionCode;
+        if (candidateVersion <= installedVersion) {
+            throw new Exception("This update is not newer than the installed app (Android version code " +
+                    candidateVersion + " vs " + installedVersion + "). The build pipeline must publish a higher version code.");
+        }
         Set<String> candidateSigners = signerFingerprints(candidate);
         Set<String> installedSigners = signerFingerprints(installed);
         if (candidateSigners.isEmpty() || installedSigners.isEmpty()) {
