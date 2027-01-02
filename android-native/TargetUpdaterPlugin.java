@@ -31,7 +31,7 @@ public class TargetUpdaterPlugin extends Plugin {
     public void installFromUrl(PluginCall call) {
         String url = call.getString("url");
         String expected = call.getString("sha256");
-        if (url == null || !url.startsWith("https://api.github.com/repos/som76377-alt/Target/actions/artifacts/") ||
+        if (url == null || !url.equals("https://github.com/som76377-alt/Target/releases/download/target-latest/Target-latest.zip") ||
                 expected == null || !expected.matches("(?i)[0-9a-f]{64}")) {
             call.reject("The update download details are invalid.");
             return;
